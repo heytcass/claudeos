@@ -10,6 +10,7 @@ in
     ./hyprland-crash-capture.nix # inert unless claude-os.hyprland.enable
     ./hyprland.nix # inert unless claude-os.hyprland.enable (default false)
     ./greeter.nix # inert unless claude-os.greeter.enable (default false)
+    ./cosmic-trial.nix # inert unless claude-os.cosmicTrial.enable (default false)
     ./audio.nix
     ./fonts.nix
     ./theme.nix

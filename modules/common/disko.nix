@@ -1,6 +1,8 @@
-{ lib, ... }:
+{ config, lib, ... }:
 
 let
+  imp = config.claude-os.impermanence;
+  sv = imp.subvolumes;
   btrfsMountOpts = [
     "noatime"
     "compress=zstd:3"
@@ -19,6 +21,8 @@ in
   #   - @home (user data)
   #   - @nix (nix store)
   #   - @log (logs)
+  #   - @persist and @blank (modules/common/impermanence.nix): created on
+  #     every fresh install, mounted only when impermanence is enabled
   #
   # Mount options are optimized for SSD with compression
   #
@@ -60,10 +64,6 @@ in
                 type = "btrfs";
                 extraArgs = [ "-f" ]; # Force overwrite if needed
                 subvolumes = {
-                  "@" = {
-                    mountpoint = "/";
-                    mountOptions = btrfsMountOpts;
-                  };
                   "@home" = {
                     mountpoint = "/home";
                     mountOptions = btrfsMountOpts;
@@ -76,7 +76,39 @@ in
                     mountpoint = "/var/log";
                     mountOptions = btrfsMountOpts;
                   };
-                };
+                }
+                # Impermanence (off by default). Off: / is @, and the two extra
+                # subvolumes exist unmounted, so they add no fileSystems entry
+                # and nothing about the existing mounts changes. On: / is the
+                # ephemeral subvolume the initrd rebuilds from the blank one
+                # every boot, the persist subvolume is mounted, and @ is left
+                # alone as the root that older generations still boot. A disk
+                # installed before these were declared gets them from
+                # claudeos-impermanence-migrate.
+                // (
+                  if imp.enable then
+                    {
+                      ${sv.persistentRoot} = { };
+                      ${sv.root} = {
+                        mountpoint = "/";
+                        mountOptions = btrfsMountOpts;
+                      };
+                      ${sv.persist} = {
+                        mountpoint = imp.persistRoot;
+                        mountOptions = btrfsMountOpts;
+                      };
+                      ${sv.blank} = { };
+                    }
+                  else
+                    {
+                      ${sv.persistentRoot} = {
+                        mountpoint = "/";
+                        mountOptions = btrfsMountOpts;
+                      };
+                      ${sv.persist} = { };
+                      ${sv.blank} = { };
+                    }
+                );
               };
             };
           };

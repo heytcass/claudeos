@@ -1,0 +1,1292 @@
+# modules/apps/recall.nix — local recall: "the PDF about roof flashing I had
+# open Tuesday". An on-device search index over what the user has touched,
+# queried on demand.
+#
+#   recall "<words>" [--since 7d] [--source files|web|shell] [--limit N] [--json]
+#   recall --status | --forget <path-or-url-glob> | --purge
+#   recall --card "<words>"       the summon's entry point (lib/keybindings.nix)
+#   claudeos-recall-index         one indexer run by hand (the timer does this)
+#
+# PRIVACY: content is read, and none of it leaves the machine (owner decision,
+# 2026-12). Indexing and querying make no network and no model-API calls: the
+# only model is a small embedding model that is part of the system closure and
+# runs in a network-less namespace, talking over a Unix socket. The indexer
+# unit itself runs with PrivateNetwork. The index lives in
+# ~/.local/share/claudeos-recall/ (mode 700) and is never synced or committed.
+#
+# Shape: three dumb collectors (files, web, shell) emit records of
+# {source, uri, title, timestamp, text} into a staging file; one filter drops
+# secret-looking material; SQLite FTS5 stores the rest. Where the embedding
+# model is enabled, the indexer also stores one int8 vector per text chunk
+# (sqlite-vec) and a query fuses keyword rank, vector rank and recency.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.claude-os.recall;
+  claudeLib = import ../../lib/claude-script.nix { inherit pkgs lib; };
+
+  # BAAI bge-small-en-v1.5 (MIT), 8-bit GGUF: 384 dimensions, 35 MiB, about
+  # ten 1000-character chunks a second on two laptop cores. Pinned to a commit
+  # of the conversion repo and to a hash, so the weights cannot change under us.
+  defaultModel = pkgs.fetchurl {
+    name = "bge-small-en-v1.5-q8_0.gguf";
+    url = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/d32f8c040ea3b516330eeb75b72bcc2d3a780ab7/bge-small-en-v1.5-q8_0.gguf";
+    hash = "sha256-7Djo2hQllrqpExJK5QVQ3ihLaRa/WVd+8vDLlmDC9RQ=";
+  };
+
+  linesFile = name: lines: pkgs.writeText name (lib.concatMapStrings (l: l + "\n") lines);
+  secretsFile = linesFile "claudeos-recall-secret-patterns" cfg.secretPatterns;
+  shellPatFile = linesFile "claudeos-recall-shell-patterns" cfg.shellExcludePatterns;
+
+  # The one filter every record passes on its way into the index. Records are
+  # separated by 0x1E, fields by 0x1F (the collectors strip both from text).
+  # A web or shell record that matches a secret pattern is dropped whole; a
+  # file keeps its other lines and loses the matching ones.
+  filterAwk = pkgs.writeText "claudeos-recall-filter.awk" ''
+    BEGIN {
+      # The pattern files are read one per line, so before RS changes.
+      while ((getline line < secrets) > 0)
+        if (line != "") sec = sec (sec == "" ? "" : "|") "(" line ")"
+      while ((getline line < shellpat) > 0)
+        if (line != "") shp = shp (shp == "" ? "" : "|") "(" line ")"
+      RS = "\036"; FS = "\037"; ORS = "\036"; OFS = "\037"; IGNORECASE = 1
+    }
+    NF < 6 { next }
+    $1 == "files" {
+      n = split($6, L, "\n"); out = ""
+      for (i = 1; i <= n; i++) {
+        if (sec != "" && L[i] ~ sec) { redacted++; continue }
+        out = out L[i] "\n"
+      }
+      $6 = out; print; next
+    }
+    {
+      if (sec != "" && ($2 "\n" $3) ~ sec) { dropped++; next }
+      if ($1 == "shell" && shp != "" && $2 ~ shp) { dropped++; next }
+      print
+    }
+    END { printf "%d %d\n", redacted, dropped > "/dev/stderr" }
+  '';
+
+  # fish_history → one record per distinct command, stamped with its latest use.
+  fishAwk = pkgs.writeText "claudeos-recall-fish.awk" ''
+    /^- cmd: / { cmd = substr($0, 8); next }
+    /^  when: / {
+      w = $2 + 0
+      if (cmd != "" && w > wm && length(cmd) >= 3 && (!(cmd in last) || w > last[cmd])) last[cmd] = w
+      cmd = ""; next
+    }
+    END {
+      for (c in last) {
+        t = c
+        gsub(/\\n/, " ", t); gsub(/\\\\/, "\\", t); gsub(/[\036\037]/, "", t)
+        t = substr(t, 1, 2000)
+        printf "shell\037%s\037%s\037%d\0370\037\036", t, t, last[c]
+      }
+    }
+  '';
+
+  # recently-used.xbel → "path 0x1F epoch 0x1E" for every file:// bookmark.
+  xbelAwk = pkgs.writeText "claudeos-recall-xbel.awk" ''
+    function attr(s, name,    m) {
+      return match(s, name "=\"[^\"]*\"", m) ? substr(m[0], length(name) + 3, length(m[0]) - length(name) - 3) : ""
+    }
+    function epoch(iso,    p) {
+      return (iso ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/) ? \
+        mktime(substr(iso, 1, 4) " " substr(iso, 6, 2) " " substr(iso, 9, 2) " " substr(iso, 12, 2) " " substr(iso, 15, 2) " " substr(iso, 18, 2), 1) : 0
+    }
+    /<bookmark / {
+      href = attr($0, "href")
+      if (href !~ /^file:\/\/\//) next
+      t = epoch(attr($0, "visited")); if (t <= 0) t = epoch(attr($0, "modified"))
+      gsub(/&amp;/, "\\&", href)
+      printf "%s\037%d\036", href, t
+    }
+  '';
+
+  common = ''
+    umask 077
+    RECALL_HOME="''${CLAUDEOS_RECALL_HOME:-$HOME}"
+    RECALL_DIR="''${CLAUDEOS_RECALL_DIR:-$RECALL_HOME/.local/share/claudeos-recall}"
+    DB="$RECALL_DIR/index.db"
+    VEC=${pkgs.sqlite-vec}/lib/vec0
+    SEMANTIC=${if cfg.semantic.enable then "1" else "0"}
+    MODEL=${if cfg.semantic.enable then "${cfg.semantic.model}" else ""}
+    # A chunk is CH characters, the next one starts STRIDE later (so they
+    # overlap); a file contributes at most MAXCH of them. Chunk 0 also carries
+    # the title. Changing any of these means `recall --purge` and a re-index.
+    CH=1000
+    STRIDE=900
+    MAXCH=${toString cfg.semantic.maxChunksPerFile}
+    RETENTION_DAYS=${toString cfg.retentionDays}
+    US=$'\037'
+    RS=$'\036'
+
+    # SQL string literal. Everything that is not a number reaches SQLite
+    # through this.
+    q() { printf "'%s'" "''${1//\'/\'\'}"; }
+    sq() { sqlite3 -batch -bail -cmd ".timeout 8000" "$DB" "$@"; }
+    sqv() { sqlite3 -batch -bail -cmd ".timeout 8000" -cmd ".load $VEC" "$DB" "$@"; }
+
+    recall_init() {
+      { mkdir -p "$RECALL_DIR" && chmod 700 "$RECALL_DIR"; } || return 1
+      sq "PRAGMA journal_mode=WAL;" >/dev/null || return 1
+      sq "
+        CREATE TABLE IF NOT EXISTS docs(
+          id INTEGER PRIMARY KEY, source TEXT NOT NULL, uri TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT ''', ts INTEGER NOT NULL,
+          mtime INTEGER NOT NULL DEFAULT 0,
+          -- 0 waiting for the embedder, 1 embedded, 2 never embedded (shell), 3 failed
+          embedded INTEGER NOT NULL DEFAULT 0,
+          UNIQUE(source, uri));
+        CREATE INDEX IF NOT EXISTS docs_ts ON docs(ts);
+        CREATE INDEX IF NOT EXISTS docs_pending ON docs(source, ts) WHERE embedded = 0;
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
+          title, uri, body, tokenize = 'porter unicode61 remove_diacritics 2');
+        CREATE TABLE IF NOT EXISTS vecs(
+          doc INTEGER NOT NULL, seq INTEGER NOT NULL, vec BLOB NOT NULL,
+          PRIMARY KEY(doc, seq)) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+        CREATE TABLE IF NOT EXISTS forgotten(pattern TEXT PRIMARY KEY, at INTEGER);
+      "
+    }
+    meta_set() { sq "INSERT INTO meta(k, v) VALUES($(q "$1"), $(q "$2")) ON CONFLICT(k) DO UPDATE SET v = excluded.v;"; }
+    meta_get() { sq "SELECT v FROM meta WHERE k = $(q "$1");" 2>/dev/null; }
+    # Rows that lost their doc, then really erase them: FTS5 keeps deleted
+    # text in its segments until they are merged.
+    recall_gc() {
+      sq "PRAGMA secure_delete = ON;
+          DELETE FROM fts WHERE rowid NOT IN (SELECT id FROM docs);
+          DELETE FROM vecs WHERE doc NOT IN (SELECT id FROM docs);" >/dev/null
+    }
+    recall_scrub() {
+      sq "PRAGMA secure_delete = ON; INSERT INTO fts(fts) VALUES('optimize'); VACUUM;" >/dev/null
+    }
+
+    # The embedder: llama-server in a namespace with no network at all,
+    # reachable only through a Unix socket in the user's runtime dir.
+    EMBED_PID=""
+    EMBED_SOCK=""
+    embed_start() { # THREADS
+      local i
+      EMBED_SOCK="''${XDG_RUNTIME_DIR:-$RECALL_DIR}/claudeos-recall-$$.sock"
+      rm -f "$EMBED_SOCK"
+      # The thread caps matter: nixpkgs builds llama-cpp with a BLAS backend
+      # whose OpenMP pool otherwise takes every core and spins while idle,
+      # whatever -t says (measured: seven times the CPU for the same work).
+      OMP_NUM_THREADS="$1" OPENBLAS_NUM_THREADS="$1" OMP_WAIT_POLICY=passive \
+        unshare -rn llama-server -m "$MODEL" --embedding --offline --no-webui --no-warmup \
+        -t "$1" -c 512 -b 512 -ub 512 --host "$EMBED_SOCK" --log-disable >/dev/null 2>&1 9>&- &
+      EMBED_PID=$!
+      for ((i = 0; i < 400; i++)); do
+        if [[ -S "$EMBED_SOCK" ]] &&
+          curl -s -m 2 --unix-socket "$EMBED_SOCK" http://recall/health 2>/dev/null | grep -q '"ok"'; then
+          return 0
+        fi
+        kill -0 "$EMBED_PID" 2>/dev/null || break
+        sleep 0.025
+      done
+      embed_stop
+      return 1
+    }
+    embed_stop() {
+      if [[ -n "$EMBED_PID" ]]; then
+        kill "$EMBED_PID" 2>/dev/null
+        wait "$EMBED_PID" 2>/dev/null
+      fi
+      [[ -n "$EMBED_SOCK" ]] && rm -f "$EMBED_SOCK"
+      EMBED_PID=""
+    }
+    # embed_post REQUEST_FILE → the server's JSON on stdout; fails only when
+    # the server could not be reached.
+    embed_post() {
+      curl -s -m 120 --unix-socket "$EMBED_SOCK" http://recall/v1/embeddings \
+        -H 'content-type: application/json' -d @"$1"
+    }
+  '';
+
+  indexer = claudeLib.mkClaudeScriptBin {
+    name = "claudeos-recall-index";
+    runtimeInputs = [
+      pkgs.sqlite
+      pkgs.findutils
+      pkgs.poppler-utils
+      pkgs.unzip
+      pkgs.util-linux
+    ]
+    ++ lib.optional cfg.semantic.enable pkgs.llama-cpp;
+    text = ''
+      ${common}
+      BUDGET=${toString cfg.budgetSeconds}
+      MAX_TEXT=${toString cfg.maxTextBytes}
+      MAX_MB=${toString cfg.maxFileSizeMB}
+      PDF_PAGES=${toString cfg.maxPdfPages}
+      THREADS=${toString cfg.semantic.threads}
+      SOURCES=" ${lib.concatStringsSep " " cfg.sources} "
+      EXTS=" ${lib.concatStringsSep " " (map lib.toLower cfg.extensions)} "
+      ROOT_SPECS=(${lib.escapeShellArgs cfg.roots})
+      EXCLUDES=(${lib.escapeShellArgs cfg.exclude})
+      HISTORY_GLOBS=(${lib.escapeShellArgs cfg.browserHistoryGlobs})
+      SECRETS_FILE=${secretsFile}
+      SHELLPAT_FILE=${shellPatFile}
+
+      force=0
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --on-battery) force=1 ;;
+          --budget)
+            [[ "''${2:-}" =~ ^[0-9]+$ ]] || { echo "usage: claudeos-recall-index [--on-battery] [--budget SECONDS]" >&2; exit 2; }
+            BUDGET="$2"
+            shift
+            ;;
+          *)
+            echo "usage: claudeos-recall-index [--on-battery] [--budget SECONDS]" >&2
+            exit 2
+            ;;
+        esac
+        shift
+      done
+
+      # Same test as hypridle's suspend-on-battery (home/hyprland.nix): sysfs
+      # `online` exists only on AC supplies; a machine with none is a desktop.
+      on_ac() {
+        local f seen=0
+        for f in "''${CLAUDEOS_RECALL_POWER_DIR:-/sys/class/power_supply}"/*/online; do
+          [[ -e "$f" ]] || continue
+          seen=1
+          [[ "$(<"$f")" == 1 ]] && return 0
+        done
+        ((seen == 0))
+      }
+
+      if ((force == 0)) && ! on_ac; then
+        echo "on battery: not indexing"
+        exit 0
+      fi
+      recall_init || { echo "cannot open the index in $RECALL_DIR" >&2; exit 1; }
+      exec 9>"$RECALL_DIR/lock"
+      flock -n 9 || { echo "another indexer run holds the lock"; exit 0; }
+
+      started=$(date +%s)
+      deadline=$((started + BUDGET))
+      cutoff=$((started - RETENTION_DAYS * 86400))
+      tmp="$RECALL_DIR/tmp"
+      rm -rf "$tmp"
+      mkdir -p "$tmp"
+      result="ok"
+      n_files=0
+      n_web=0
+      n_shell=0
+      n_vecs=0
+      n_redacted=0
+      n_dropped=0
+      collect_secs=0
+      watcher=""
+
+      cleanup() {
+        [[ -n "$watcher" ]] && kill "$watcher" 2>/dev/null
+        embed_stop
+        rm -rf "$tmp"
+      }
+      finish() {
+        local secs=$(($(date +%s) - started))
+        cleanup
+        meta_set last_run "$started"
+        meta_set last_secs "$secs"
+        meta_set last_result "$1"
+        echo "recall index: $1 in ''${secs}s (collecting ''${collect_secs}s); files +$n_files, web +$n_web, shell +$n_shell, vectors +$n_vecs; redacted lines $n_redacted, dropped records $n_dropped"
+        exit 0
+      }
+      trap cleanup EXIT
+      trap 'finish "stopped: on battery"' TERM
+      trap 'finish "stopped: interrupted"' INT
+
+      # Leaving AC stops the run within a few seconds, whatever it is doing:
+      # the watcher signals this shell and ends whatever child it is waiting
+      # on (a conversion, the embedder). Every write is one transaction, so a
+      # stop loses the batch in flight and nothing else.
+      if ((force == 0)); then
+        main=$$
+        (
+          exec 9>&- # not the lock: a lingering sleep would hold it past the run
+          while sleep 3; do
+            on_ac && continue
+            kill -TERM "$main" 2>/dev/null
+            pkill -TERM -P "$main" 2>/dev/null
+            exit 0
+          done
+        ) &
+        watcher=$!
+      fi
+
+      out_of_time() { (($(date +%s) >= deadline)); }
+      has_source() { [[ "$SOURCES" == *" $1 "* ]]; }
+
+      # ---- roots and exclusions ---------------------------------------------
+      ROOTS=()
+      for spec in "''${ROOT_SPECS[@]}"; do
+        case "$spec" in
+          \~) r="$RECALL_HOME" ;;
+          \~/*) r="$RECALL_HOME/''${spec#\~/}" ;;
+          *) r="$spec" ;;
+        esac
+        r="''${r%/}"
+        [[ -d "$r" && "$r" != /nix && "$r" != /nix/* ]] && ROOTS+=("$r")
+      done
+      # Longest first, so a path under a nested root is judged against it.
+      mapfile -t ROOTS < <(printf '%s\n' "''${ROOTS[@]}" | awk 'NF { print length($0) "\t" $0 }' | sort -rn | cut -f2-)
+
+      # recall_allowed ABSOLUTE_PATH — under a root, and no exclusion glob
+      # matches it or any directory above it (below that root).
+      recall_allowed() {
+        local p="$1" root rel g
+        [[ "$p" == /nix/* ]] && return 1
+        for root in "''${ROOTS[@]}"; do
+          [[ "$p" == "$root"/* ]] || continue
+          rel="./''${p#"$root"/}"
+          for g in "''${EXCLUDES[@]}"; do
+            # shellcheck disable=SC2053
+            [[ "$rel" == $g || "$rel" == $g/* ]] && return 1
+          done
+          return 0
+        done
+        return 1
+      }
+
+      # ---- staging → index ---------------------------------------------------
+      stage="$tmp/stage"
+      : >"$stage"
+      upsert_stage() {
+        local stats
+        [[ -s "$stage" ]] || return 0
+        stats=$(LC_ALL=C gawk -v secrets="$SECRETS_FILE" -v shellpat="$SHELLPAT_FILE" \
+          -f ${filterAwk} "$stage" 2>&1 >"$tmp/stage.clean")
+        : >"$stage"
+        if [[ "$stats" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
+          n_redacted=$((n_redacted + BASH_REMATCH[1]))
+          n_dropped=$((n_dropped + BASH_REMATCH[2]))
+        fi
+        [[ -s "$tmp/stage.clean" ]] || return 0
+        (
+          cd "$tmp" && sq \
+            "CREATE TEMP TABLE stage(source, uri, title, ts, mtime, body);" \
+            ".mode ascii" \
+            ".import stage.clean stage" \
+            "BEGIN IMMEDIATE;
+             DELETE FROM stage WHERE EXISTS (SELECT 1 FROM forgotten f WHERE stage.uri GLOB f.pattern);
+             CREATE TEMP TABLE st AS
+               SELECT source, uri, title, max(CAST(ts AS INTEGER)) AS ts, CAST(mtime AS INTEGER) AS mtime, body
+               FROM stage WHERE uri != ''' GROUP BY source, uri;
+             CREATE TEMP TABLE stale AS
+               SELECT d.id FROM docs d JOIN st s ON s.source = d.source AND s.uri = d.uri
+               WHERE d.source = 'files' OR d.title IS NOT s.title;
+             DELETE FROM vecs WHERE doc IN (SELECT id FROM stale);
+             DELETE FROM fts WHERE rowid IN
+               (SELECT d.id FROM docs d JOIN st s ON s.source = d.source AND s.uri = d.uri);
+             INSERT INTO docs(source, uri, title, ts, mtime, embedded)
+               SELECT source, uri, title, ts, mtime, CASE source WHEN 'shell' THEN 2 ELSE 0 END FROM st WHERE true
+               ON CONFLICT(source, uri) DO UPDATE SET
+                 title = excluded.title, ts = max(docs.ts, excluded.ts), mtime = excluded.mtime;
+             UPDATE docs SET embedded = 0 WHERE id IN (SELECT id FROM stale) AND source != 'shell';
+             INSERT INTO fts(rowid, title, uri, body)
+               SELECT d.id, s.title, CASE s.source WHEN 'shell' THEN ''' ELSE s.uri END, s.body
+               FROM st s JOIN docs d ON d.source = s.source AND d.uri = s.uri;
+             COMMIT;"
+        ) || echo "recall index: a batch failed to import and was skipped" >&2
+      }
+
+      # ---- browser history copies -------------------------------------------
+      # Chrome holds its History database locked while it runs, so work from a
+      # copy (inside the 700 dir, removed with the rest of tmp).
+      hist_keys=()
+      hist_copies=()
+      if has_source web || has_source files; then
+        i=0
+        for g in "''${HISTORY_GLOBS[@]}"; do
+          # shellcheck disable=SC2231
+          for h in "$RECALL_HOME"/$g; do
+            [[ -f "$h" ]] || continue
+            i=$((i + 1))
+            cp --reflink=auto "$h" "$tmp/history.$i" 2>/dev/null || continue
+            hist_keys+=("''${h#"$RECALL_HOME"/}")
+            hist_copies+=("$tmp/history.$i")
+          done
+        done
+      fi
+
+      # ---- files -------------------------------------------------------------
+      extract() { # PATH EXT → text on stdout
+        case "$2" in
+          pdf) timeout 30 pdftotext -q -enc UTF-8 -l "$PDF_PAGES" "$1" - 2>/dev/null ;;
+          docx)
+            timeout 30 unzip -p "$1" word/document.xml 2>/dev/null |
+              sed -e 's/<\/w:p>/\n/g' -e 's/<[^>]*>//g' -e 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g'
+            ;;
+          pptx)
+            timeout 30 unzip -p "$1" 'ppt/slides/slide*.xml' 2>/dev/null |
+              sed -e 's/<\/a:p>/\n/g' -e 's/<[^>]*>//g' -e 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g'
+            ;;
+          odt | odp | ods)
+            timeout 30 unzip -p "$1" content.xml 2>/dev/null |
+              sed -e 's/<\/text:p>/\n/g' -e 's/<[^>]*>//g' -e 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g'
+            ;;
+          *) grep -Iq . "$1" 2>/dev/null && cat -- "$1" ;; # -I: not a binary
+        esac
+      }
+
+      # add_opened PATH EPOCH — a file some app reports having opened. It
+      # joins the listing only if it passes the same rules as a found file.
+      add_opened() {
+        local p="$1" t="$2" ext st
+        [[ "$t" =~ ^[0-9]+$ ]] || return 0
+        ((t >= cutoff)) || return 0
+        [[ "$p" == /* && "$p" != *"$US"* && "$p" != *"$RS"* && "$p" != *$'\n'* ]] || return 0
+        ext="''${p##*.}"
+        [[ "$EXTS" == *" ''${ext,,} "* ]] || return 0
+        recall_allowed "$p" || return 0
+        [[ -f "$p" && -r "$p" ]] || return 0
+        st=$(stat -c '%Y %s' -- "$p" 2>/dev/null) || return 0
+        ((''${st#* } < MAX_MB * 1048576)) || return 0
+        printf '%s\037%s\037%s\037%s\036' "$p" "''${st% *}" "''${st#* }" "$t" >>"$tmp/opened.rec"
+      }
+      url_path() { # file:///a%20b → /a b
+        local u="''${1#file://}"
+        u="''${u%%[?#]*}"
+        printf '%b' "''${u//%/\\x}"
+      }
+
+      collect_files() {
+        local root g e prune=() names=() ok=1 path mtime ts ext
+        ((''${#ROOTS[@]})) || { echo "recall index: no usable root, files skipped" >&2; return 0; }
+        for g in "''${EXCLUDES[@]}"; do prune+=(-o -path "$g"); done
+        if ((''${#prune[@]})); then prune=("''${prune[@]:1}"); else prune=(-false); fi
+        for e in $EXTS; do names+=(-o -iname "*.$e"); done
+        ((''${#names[@]})) || return 0
+        names=("''${names[@]:1}")
+
+        sq "DROP TABLE IF EXISTS listing;
+            CREATE TABLE listing(path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, opened INTEGER NOT NULL DEFAULT 0);"
+        for root in "''${ROOTS[@]}"; do
+          (cd "$root" && find . \( "''${prune[@]}" \) -prune -o -type f \( "''${names[@]}" \) \
+            -newermt "@$cutoff" -size "-''${MAX_MB}M" -printf '%P\037%T@\037%s\036') >"$tmp/find.rec" 2>/dev/null
+          # find exits non-zero for one unreadable directory too; only a
+          # missing listing must stop the "no longer there" sweep below.
+          [[ -e "$tmp/find.rec" ]] || ok=0
+          [[ -s "$tmp/find.rec" ]] || continue
+          (cd "$tmp" && sq \
+            "CREATE TEMP TABLE fl(rel, mtime, size);" ".mode ascii" ".import find.rec fl" \
+            "INSERT OR REPLACE INTO listing(path, mtime, size)
+               SELECT $(q "$root") || '/' || rel, CAST(mtime AS INTEGER), CAST(size AS INTEGER)
+               FROM fl WHERE instr(rel, char(10)) = 0;") || ok=0
+        done
+
+        # Files an app says it opened: the freedesktop recently-used list and
+        # Chrome's file:// visits (its PDF viewer). Timestamps only.
+        : >"$tmp/opened.rec"
+        if [[ -r "$RECALL_HOME/.local/share/recently-used.xbel" ]]; then
+          while IFS="$US" read -r -d "$RS" path ts; do
+            add_opened "$(url_path "$path")" "$ts"
+          done < <(LC_ALL=C gawk -f ${xbelAwk} "$RECALL_HOME/.local/share/recently-used.xbel" 2>/dev/null)
+        fi
+        for h in "''${hist_copies[@]}"; do
+          while IFS="$US" read -r -d "$RS" path ts; do
+            add_opened "$(url_path "$path")" "$ts"
+          done < <(sqlite3 -batch -readonly -ascii "$h" \
+            "SELECT url, last_visit_time / 1000000 - 11644473600 FROM urls
+             WHERE url LIKE 'file:///%' AND last_visit_time / 1000000 - 11644473600 >= $cutoff;" 2>/dev/null)
+        done
+        if [[ -s "$tmp/opened.rec" ]]; then
+          (cd "$tmp" && sq \
+            "CREATE TEMP TABLE op(path, mtime, size, opened);" ".mode ascii" ".import opened.rec op" \
+            "INSERT INTO listing(path, mtime, size, opened)
+               SELECT path, CAST(mtime AS INTEGER), CAST(size AS INTEGER), max(CAST(opened AS INTEGER)) FROM op GROUP BY path
+               ON CONFLICT(path) DO UPDATE SET opened = max(listing.opened, excluded.opened);")
+        fi
+
+        ((ok)) || { echo "recall index: listing incomplete, files left as they were" >&2; return 0; }
+        # The index mirrors the listing: gone, aged-out, newly excluded and
+        # forgotten files leave; a file's time is its last change or opening.
+        sq "BEGIN IMMEDIATE;
+            DELETE FROM listing WHERE EXISTS (SELECT 1 FROM forgotten f WHERE listing.path GLOB f.pattern);
+            DELETE FROM docs WHERE source = 'files' AND uri NOT IN (SELECT path FROM listing);
+            UPDATE docs SET ts = (SELECT max(l.mtime, l.opened) FROM listing l WHERE l.path = docs.uri)
+              WHERE source = 'files';
+            COMMIT;" || return 0
+        sq -ascii "SELECT l.path, l.mtime, max(l.mtime, l.opened) FROM listing l
+                   LEFT JOIN docs d ON d.source = 'files' AND d.uri = l.path
+                   WHERE d.id IS NULL OR d.mtime != l.mtime
+                   ORDER BY max(l.mtime, l.opened) DESC;" >"$tmp/todo.rec"
+
+        # Newest first, so a run that hits its budget has done the files most
+        # likely to be asked about; the rest wait for the next run.
+        while IFS="$US" read -r -d "$RS" path mtime ts; do
+          if out_of_time; then
+            result="budget reached, more files next run"
+            break
+          fi
+          [[ -f "$path" && -r "$path" ]] || continue
+          ext="''${path##*.}"
+          printf 'files\037%s\037%s\037%s\037%s\037' "$path" "''${path##*/}" "$ts" "$mtime" >>"$stage"
+          extract "$path" "''${ext,,}" | tr -d '\000\036\037' | head -c "$MAX_TEXT" >>"$stage"
+          printf '\036' >>"$stage"
+          n_files=$((n_files + 1))
+          ((n_files % 20 == 0)) && upsert_stage
+        done <"$tmp/todo.rec"
+        upsert_stage
+        sq "DROP TABLE IF EXISTS listing;"
+      }
+
+      # ---- web: URL, title and last visit. Never page content. ---------------
+      collect_web() {
+        local i wm before
+        before=$(sq "SELECT count(*) FROM docs WHERE source = 'web';")
+        for i in "''${!hist_copies[@]}"; do
+          # An hour of overlap: Chrome commits visits a little after they happen.
+          wm=$(meta_get "web_wm:''${hist_keys[$i]}")
+          [[ "$wm" =~ ^[0-9]+$ ]] || wm=0
+          ((wm < cutoff)) && wm=$cutoff
+          sqlite3 -batch -readonly -ascii "''${hist_copies[$i]}" \
+            "SELECT 'web',
+                    substr(replace(replace(url, char(30), '''), char(31), '''), 1, 2000),
+                    substr(replace(replace(title, char(30), '''), char(31), '''), 1, 300),
+                    last_visit_time / 1000000 - 11644473600, 0, '''
+             FROM urls
+             WHERE hidden = 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
+               AND last_visit_time / 1000000 - 11644473600 > $wm;" >>"$stage" 2>/dev/null || {
+            echo "recall index: a browser history copy was unreadable this run" >&2
+            : >"$stage"
+            continue
+          }
+          upsert_stage
+          meta_set "web_wm:''${hist_keys[$i]}" "$((started - 3600))"
+        done
+        n_web=$(($(sq "SELECT count(*) FROM docs WHERE source = 'web';") - before))
+      }
+
+      # ---- shell: fish commands with the time they last ran ------------------
+      collect_shell() {
+        local hist="$RECALL_HOME/.local/share/fish/fish_history" wm before
+        [[ -r "$hist" ]] || return 0
+        before=$(sq "SELECT count(*) FROM docs WHERE source = 'shell';")
+        wm=$(meta_get shell_wm)
+        [[ "$wm" =~ ^[0-9]+$ ]] || wm=0
+        ((wm < cutoff)) && wm=$cutoff
+        LC_ALL=C gawk -v wm="$wm" -f ${fishAwk} "$hist" >>"$stage" 2>/dev/null
+        upsert_stage
+        meta_set shell_wm "$((started - 3600))"
+        n_shell=$(($(sq "SELECT count(*) FROM docs WHERE source = 'shell';") - before))
+      }
+
+      # ---- embeddings --------------------------------------------------------
+      # embed_batch SOURCE DOCS_PER_BATCH → 0 more to do, 1 nothing left, 2 embedder gone
+      embed_batch() {
+        local ids i ok=1
+        ids=$(sq "SELECT group_concat(id) FROM (SELECT id FROM docs
+                  WHERE embedded = 0 AND source = $(q "$1") ORDER BY ts DESC LIMIT $2);")
+        [[ -n "$ids" ]] || return 1
+        : >"$tmp/vec.rec"
+        if sq "WITH RECURSIVE
+                 pend AS (SELECT d.id, d.title, f.body FROM docs d JOIN fts f ON f.rowid = d.id WHERE d.id IN ($ids)),
+                 ch(doc, seq, title, body) AS (
+                   SELECT id, 0, title, body FROM pend
+                   UNION ALL
+                   SELECT doc, seq + 1, title, body FROM ch
+                   WHERE length(body) > (seq + 1) * $STRIDE AND seq + 1 < $MAXCH)
+               SELECT json_group_array(json_object('doc', doc, 'seq', seq, 'text',
+                 trim(CASE seq WHEN 0 THEN title || char(10) ELSE ''' END || substr(body, seq * $STRIDE + 1, $CH))))
+               FROM ch;" >"$tmp/chunks.json" &&
+          jq -c '[.[] | select(.text != "")] | range(0; length; 16) as $i | .[$i:$i + 16]' \
+            "$tmp/chunks.json" >"$tmp/groups.jsonl" 2>/dev/null; then
+          while IFS= read -r group; do
+            printf '%s' "$group" >"$tmp/group.json"
+            jq -c '{input: map(.text)}' "$tmp/group.json" >"$tmp/req.json"
+            embed_post "$tmp/req.json" >"$tmp/resp.json" || return 2
+            if jq -e '.data | length > 0' "$tmp/resp.json" >/dev/null 2>&1; then
+              jq -rj -n --slurpfile g "$tmp/group.json" --slurpfile r "$tmp/resp.json" \
+                '$g[0] as $g | $r[0].data | sort_by(.index) | to_entries[]
+                 | "\($g[.key].doc)\u001f\($g[.key].seq)\u001f\(.value.embedding | tojson)\u001e"' >>"$tmp/vec.rec"
+              continue
+            fi
+            # One chunk longer than the model's 512 tokens fails the whole
+            # request: retry them singly and shorter, and skip what still fails.
+            for ((i = 0; i < $(jq 'length' "$tmp/group.json"); i++)); do
+              jq -c --argjson i "$i" '{input: [.[$i].text[0:500]]}' "$tmp/group.json" >"$tmp/req.json"
+              embed_post "$tmp/req.json" >"$tmp/resp.json" || return 2
+              jq -rj -n --argjson i "$i" --slurpfile g "$tmp/group.json" --slurpfile r "$tmp/resp.json" \
+                '$r[0].data[0].embedding as $e | select($e != null)
+                 | "\($g[0][$i].doc)\u001f\($g[0][$i].seq)\u001f\($e | tojson)\u001e"' >>"$tmp/vec.rec" 2>/dev/null
+            done
+          done <"$tmp/groups.jsonl"
+        else
+          ok=0 # text SQLite could not turn into JSON: mark failed, move on
+        fi
+        if ((ok)); then
+          (cd "$tmp" && sqv \
+            "CREATE TEMP TABLE vs(doc, seq, v);" ".mode ascii" ".import vec.rec vs" \
+            "BEGIN IMMEDIATE;
+             INSERT OR REPLACE INTO vecs(doc, seq, vec)
+               SELECT CAST(doc AS INTEGER), CAST(seq AS INTEGER), vec_quantize_int8(vec_normalize(vec_f32(v)), 'unit') FROM vs;
+             UPDATE docs SET embedded = 1 WHERE id IN ($ids);
+             COMMIT;") || return 2
+          n_vecs=$((n_vecs + $(tr -cd '\036' <"$tmp/vec.rec" | wc -c)))
+        else
+          sq "UPDATE docs SET embedded = 3 WHERE id IN ($ids);"
+        fi
+        return 0
+      }
+      embed_pending() {
+        local src per rc
+        [[ "$(sq "SELECT count(*) FROM docs WHERE embedded = 0;")" != 0 ]] || return 0
+        if ! embed_start "$THREADS"; then
+          echo "recall index: the embedder did not start; keyword search is unaffected" >&2
+          result="embedder did not start"
+          return 0
+        fi
+        for src in files web; do
+          per=6
+          [[ "$src" == web ]] && per=64
+          while true; do
+            if out_of_time; then
+              result="budget reached, more embeddings next run"
+              break 2
+            fi
+            embed_batch "$src" "$per"
+            rc=$?
+            ((rc == 1)) && break
+            if ((rc == 2)); then
+              echo "recall index: the embedder stopped answering" >&2
+              result="embedder stopped answering"
+              break 2
+            fi
+          done
+        done
+        embed_stop
+      }
+
+      # ---- the run -----------------------------------------------------------
+      has_source files && collect_files
+      has_source web && ! out_of_time && collect_web
+      has_source shell && ! out_of_time && collect_shell
+      sq "DELETE FROM docs WHERE source IN ('web', 'shell') AND ts < $cutoff;"
+      recall_gc
+      collect_secs=$(($(date +%s) - started))
+      ((SEMANTIC)) && ! out_of_time && embed_pending
+      finish "$result"
+    '';
+  };
+
+  recall = claudeLib.mkClaudeScriptBin {
+    name = "recall";
+    runtimeInputs = [
+      pkgs.sqlite
+      pkgs.util-linux
+      pkgs.xdg-utils
+      pkgs.check-jsonschema # validator for the summon's results card (claudeos_card)
+    ]
+    ++ lib.optional cfg.semantic.enable pkgs.llama-cpp;
+    text = ''
+      ${common}
+      # Furthest cosine distance at which a vector-only match is still shown.
+      MAX_DIST=${cfg.semantic.maxDistance}
+      MARGIN=0.06
+      QUERY_THREADS=4
+
+      usage() {
+        cat >&2 <<'EOF'
+      usage: recall "<words>" [--since 7d] [--source files|web|shell] [--limit N] [--json] [--no-semantic]
+             recall --status
+             recall --forget <path-or-url-glob>
+             recall --purge
+      Searches the local index of files, web pages and shell commands you touched.
+      Nothing leaves this machine. --since takes 12h, 7d, 2w, 3m, 1y or a date.
+      EOF
+        exit 2
+      }
+
+      mode=query
+      query=""
+      since=""
+      source=""
+      limit=10
+      json=0
+      semantic=$SEMANTIC
+      forget=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --since) since="''${2:-}"; [[ -n "$since" ]] || usage; shift ;;
+          --source) source="''${2:-}"; [[ "$source" =~ ^(files|web|shell)$ ]] || usage; shift ;;
+          --limit) limit="''${2:-}"; [[ "$limit" =~ ^[1-9][0-9]?$ ]] || usage; shift ;;
+          --json) json=1 ;;
+          --no-semantic) semantic=0 ;;
+          --status) mode=status ;;
+          --purge) mode=purge ;;
+          --forget) mode=forget; forget="''${2:-}"; [[ -n "$forget" ]] || usage; shift ;;
+          --card) mode=card ;;
+          -h | --help) usage ;;
+          --) shift; query+=" $*"; break ;;
+          -*) usage ;;
+          *) query+=" $1" ;;
+        esac
+        shift
+      done
+
+      human_size() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 bytes"; }
+      index_bytes() { du -sb "$RECALL_DIR" 2>/dev/null | cut -f1; }
+
+      if [[ "$mode" != status && ! -f "$DB" && "$mode" != query && "$mode" != card ]]; then
+        echo "recall: no index yet ($RECALL_DIR)" >&2
+        exit 0
+      fi
+
+      case "$mode" in
+        status)
+          if [[ ! -f "$DB" ]]; then
+            echo "recall: no index yet. The indexer runs on AC power every ${toString cfg.intervalMinutes} minutes; run claudeos-recall-index to start one now."
+            exit 0
+          fi
+          last=$(meta_get last_run)
+          printf 'Index      %s (%s)\n' "$RECALL_DIR" "$(human_size "$(index_bytes)")"
+          if [[ "$last" =~ ^[0-9]+$ ]]; then
+            printf 'Last run   %s, %ss: %s\n' "$(date -d "@$last" '+%a %Y-%m-%d %H:%M')" "$(meta_get last_secs)" "$(meta_get last_result)"
+          else
+            printf 'Last run   never finished one\n'
+          fi
+          printf 'Keeps      %s days\n\n' "$RETENTION_DAYS"
+          printf '%-8s %8s %10s  %s\n' SOURCE ITEMS EMBEDDED NEWEST
+          sq -separator $'\t' "SELECT source, count(*), sum(embedded = 1), strftime('%Y-%m-%d %H:%M', max(ts), 'unixepoch', 'localtime')
+              FROM docs GROUP BY source ORDER BY source;" |
+            while IFS=$'\t' read -r s n e newest; do
+              [[ "$s" == shell ]] && e="-"
+              printf '%-8s %8s %10s  %s\n' "$s" "$n" "$e" "$newest"
+            done
+          if ((SEMANTIC)); then
+            printf '\nSemantic   on: %s vectors, %s items waiting for the embedder\n' \
+              "$(sq "SELECT count(*) FROM vecs;")" "$(sq "SELECT count(*) FROM docs WHERE embedded = 0;")"
+          else
+            printf '\nSemantic   off (keyword search only)\n'
+          fi
+          n=$(sq "SELECT count(*) FROM forgotten;")
+          [[ "$n" != 0 ]] && printf 'Forgotten  %s pattern(s) the indexer will not take back\n' "$n"
+          exit 0
+          ;;
+        purge)
+          systemctl --user stop claudeos-recall-index.service 2>/dev/null
+          n=$(sq "SELECT count(*) FROM docs;")
+          sq "PRAGMA secure_delete = ON; DELETE FROM docs; DELETE FROM fts; DELETE FROM vecs; DELETE FROM meta;" >/dev/null
+          recall_scrub
+          rm -rf "$RECALL_DIR/tmp"
+          echo "recall: purged $n items. Forgotten patterns are kept; the next indexer run starts from nothing."
+          exit 0
+          ;;
+        forget)
+          case "$forget" in
+            \~) forget="$RECALL_HOME" ;;
+            \~/*) forget="$RECALL_HOME/''${forget#\~/}" ;;
+          esac
+          pats=("$forget")
+          # A plain path also forgets everything beneath it.
+          [[ "$forget" == *[\*\?\[]* ]] || pats+=("''${forget%/}/*")
+          where=""
+          for p in "''${pats[@]}"; do
+            where+="''${where:+ OR }uri GLOB $(q "$p")"
+            sq "INSERT OR REPLACE INTO forgotten(pattern, at) VALUES($(q "$p"), strftime('%s', 'now'));"
+          done
+          n=$(sq "SELECT count(*) FROM docs WHERE $where;")
+          sq "PRAGMA secure_delete = ON; DELETE FROM docs WHERE $where;" >/dev/null
+          recall_gc
+          recall_scrub
+          echo "recall: forgot $n items matching $forget, and the indexer will not take them back."
+          exit 0
+          ;;
+      esac
+
+      # ---- query -------------------------------------------------------------
+      query="''${query# }"
+      [[ -n "''${query// /}" ]] || usage
+      if [[ ! -f "$DB" ]]; then
+        if [[ "$mode" == card ]]; then
+          claudeos_notify "Recall" "No index yet. It builds on AC power; try again in a little while."
+        else
+          echo "recall: no index yet. The indexer runs on AC power; run claudeos-recall-index to start one now." >&2
+        fi
+        exit 1
+      fi
+
+      now=$(date +%s)
+      filter=""
+      if [[ -n "$since" ]]; then
+        if [[ "$since" =~ ^([0-9]+)([hdwmy])$ ]]; then
+          case "''${BASH_REMATCH[2]}" in
+            h) unit=3600 ;;
+            d) unit=86400 ;;
+            w) unit=604800 ;;
+            m) unit=2592000 ;;
+            y) unit=31536000 ;;
+          esac
+          from=$((now - BASH_REMATCH[1] * unit))
+        else
+          from=$(date -d "$since" +%s 2>/dev/null) || usage
+        fi
+        filter+=" AND d.ts >= $from"
+      fi
+      [[ -n "$source" ]] && filter+=" AND d.source = $(q "$source")"
+
+      # Words → an FTS5 query. Every word is quoted, so nothing the user types
+      # is FTS syntax; a word like roof-flashing.pdf becomes a phrase. Filler
+      # words are left out, and if no item has every remaining word, any of
+      # them will do (rarer words still rank higher).
+      stop=" a an and are as at be but by did do for from had has have i in is it its me my of on or that the this to was were with about open opened saw read looked which what where when "
+      read -r -a words <<<"$query"
+      toks=()
+      every=()
+      for w in "''${words[@]}"; do
+        w="''${w//[\"\'\(\)\,\;\:\!\?\*]/}"
+        [[ -n "$w" ]] || continue
+        every+=("$w")
+        [[ "$stop" == *" ''${w,,} "* ]] || toks+=("$w")
+      done
+      ((''${#toks[@]})) || toks=("''${every[@]}")
+      ((''${#toks[@]})) || usage
+      match_and=""
+      match_or=""
+      for w in "''${toks[@]}"; do
+        match_and+="''${match_and:+ }\"$w\""
+        match_or+="''${match_or:+ OR }\"$w\""
+      done
+
+      # The query's vector. Any failure here just means a keyword-only answer.
+      qvec=""
+      if ((semantic)) && [[ "$(sq "SELECT EXISTS (SELECT 1 FROM vecs);" 2>/dev/null)" == 1 ]]; then
+        trap embed_stop EXIT
+        req=$(mktemp "''${XDG_RUNTIME_DIR:-/tmp}/claudeos-recall-q.XXXXXX")
+        # bge's retrieval instruction for the query side.
+        jq -n --arg t "Represent this sentence for searching relevant passages: $query" '{input: [$t[0:600]]}' >"$req"
+        if embed_start "$QUERY_THREADS"; then
+          qvec=$(embed_post "$req" | jq -c '.data[0].embedding // empty' 2>/dev/null)
+        fi
+        embed_stop
+        rm -f "$req"
+        trap - EXIT
+        [[ "$qvec" == \[*\] ]] || qvec=""
+      fi
+
+      if [[ -n "$qvec" ]]; then
+        sem_setup="CREATE TEMP TABLE qv AS SELECT vec_quantize_int8(vec_normalize(vec_f32('$qvec')), 'unit') AS v;"
+        # Each item counts by its nearest chunk. Kept: those within MAX_DIST
+        # and within MARGIN of the nearest item of all, so a query with one
+        # clear answer does not drag in the merely similar.
+        sem_cte="s0 AS (SELECT v.doc AS id, v.seq, min(vec_distance_cosine(vec_int8(v.vec), vec_int8((SELECT v FROM qv)))) AS dist
+                   FROM vecs v JOIN docs d ON d.id = v.doc WHERE true $filter GROUP BY v.doc),
+                 s AS (SELECT id, seq, dist FROM s0
+                   WHERE dist <= $MAX_DIST AND dist <= (SELECT min(dist) FROM s0) + $MARGIN ORDER BY dist LIMIT 40),"
+      else
+        sem_setup="CREATE TEMP TABLE qv(v);"
+        sem_cte="s(id, seq, dist) AS (SELECT 0, 0, 0.0 WHERE false),"
+      fi
+
+      # Reciprocal-rank fusion of the keyword and vector lists, then a recency
+      # lift of up to a quarter that fades over about a month, and a slight
+      # preference for a document over a page over a command when they tie
+      # (a one-line command otherwise outranks the file it names).
+      fetch=$((limit + 10))
+      hits=$(sqv -json "$sem_setup" "
+        WITH
+          m(q) AS (SELECT CASE WHEN EXISTS (SELECT 1 FROM fts WHERE fts MATCH $(q "$match_and"))
+                               THEN $(q "$match_and") ELSE $(q "$match_or") END),
+          f AS (SELECT fts.rowid AS id, bm25(fts, 6.0, 3.0, 1.0) AS b,
+                       snippet(fts, 2, ''', ''', ' … ', 20) AS snip
+                FROM fts JOIN docs d ON d.id = fts.rowid
+                WHERE fts MATCH (SELECT q FROM m) $filter
+                ORDER BY b LIMIT 60),
+          fr AS (SELECT id, snip, row_number() OVER (ORDER BY b) AS r FROM f),
+          $sem_cte
+          sr AS (SELECT id, seq, dist, row_number() OVER (ORDER BY dist) AS r FROM s),
+          u AS (SELECT id FROM fr UNION SELECT id FROM sr)
+        SELECT d.source, d.title, d.uri, d.ts,
+               CASE WHEN fr.id IS NOT NULL AND sr.id IS NOT NULL THEN 'both'
+                    WHEN fr.id IS NOT NULL THEN 'keyword' ELSE 'semantic' END AS match,
+               CASE WHEN fr.id IS NOT NULL AND fr.snip != ''' THEN fr.snip
+                    ELSE coalesce((SELECT substr(body, coalesce(sr.seq, 0) * $STRIDE + 1, 240) FROM fts WHERE rowid = u.id), ''') END AS snippet,
+               round((coalesce(1.0 / (60 + fr.r), 0) + coalesce(1.0 / (60 + sr.r), 0))
+                     * (1 + 0.25 * exp(-max($now - d.ts, 0) / 2592000.0))
+                     * CASE d.source WHEN 'files' THEN 1.0 WHEN 'web' THEN 0.95 ELSE 0.9 END, 5) AS score
+        FROM u JOIN docs d ON d.id = u.id
+          LEFT JOIN fr ON fr.id = u.id LEFT JOIN sr ON sr.id = u.id
+        ORDER BY score DESC, d.ts DESC LIMIT $fetch;") || { echo "recall: the index could not be read" >&2; exit 1; }
+      [[ -n "$hits" ]] || hits="[]"
+
+      # A file that has gone since it was indexed is not a hit: leave it out,
+      # and take it out of the index.
+      gone=()
+      while IFS= read -r p; do
+        [[ -n "$p" && ! -e "$p" ]] && gone+=("$p")
+      done < <(jq -r '.[] | select(.source == "files") | .uri | select(contains("\n") | not)' <<<"$hits")
+      if ((''${#gone[@]})); then
+        for p in "''${gone[@]}"; do sq "DELETE FROM docs WHERE source = 'files' AND uri = $(q "$p");"; done
+        recall_gc
+      fi
+      hits=$(jq -c --argjson limit "$limit" '
+        def clean: gsub("[[:space:]]+"; " ") | sub("^ "; "") | sub(" $"; "");
+        [ .[] | select(.source != "files" or ((.uri as $u | $ARGS.positional | index($u)) | not)) ][0:$limit]
+        | to_entries | map(.value + {
+            rank: (.key + 1),
+            title: (.value.title | clean),
+            snippet: (.value.snippet | clean | .[0:240]),
+            when: (.value.ts | strflocaltime("%a %Y-%m-%d %H:%M"))
+          })' --args "''${gone[@]}" <<<"$hits")
+      count=$(jq 'length' <<<"$hits")
+
+      if [[ "$mode" == query ]]; then
+        if ((json)); then
+          jq '.' <<<"$hits"
+        elif ((count == 0)); then
+          echo "recall: nothing found for: $query"
+        else
+          jq -r --arg home "$RECALL_HOME" '
+            def tilde: if startswith($home + "/") then "~" + .[($home | length):] else . end;
+            .[] | "\(.rank). \(.title | .[0:110])   [\(.source), \(.when)]"
+              + (if .source == "shell" then "" else "\n   \(.uri | tilde)" end)
+              + (if .snippet == "" or .source == "shell" then "" else "\n   \(.snippet)" end)
+              + "\n"' <<<"$hits"
+        fi
+        ((count > 0)) || exit 1
+        exit 0
+      fi
+
+      # ---- --card: the summon's "Recall" action -----------------------------
+      # Results go on a card (links open the file or page; it stays until
+      # dismissed), and a notification says they are there and offers the top
+      # one. The card is replaced by the next recall.
+      if ((count == 0)); then
+        rm -f "$CLAUDEOS_CARDS_DIR/recall.json"
+        claudeos_notify "Recall" "Nothing found for: $query"
+        exit 0
+      fi
+      card=$(mktemp "''${XDG_RUNTIME_DIR:-/tmp}/claudeos-recall-card.XXXXXX")
+      jq --arg q "$query" '
+        ([.[] | select(.source != "shell")][0:10]) as $open
+        | ([.[] | select(.source == "shell")][0:6]) as $cmds
+        | {
+            title: ("Recall: " + $q)[0:120],
+            sections: (
+              [{type: "text", text: ("\(length) found on this machine. \(.[0].title[0:90])"
+                  + (if .[0].snippet != "" and .[0].source != "shell" then ": " + .[0].snippet[0:200] else "" end))}]
+              + (if ($open | length) > 0 then [{type: "links", links: [$open[] | {
+                    label: ("\(.title[0:70]) (\(.when))")[0:100], url: .uri[0:2000]}]}] else [] end)
+              + (if ($cmds | length) > 0 then [{type: "kv", rows: [$cmds[] | {
+                    label: .when[0:80], value: .title[0:400]}]}] else [] end)
+              + [{type: "actions", actions: (
+                    (if ($cmds | length) > 0 then [{type: "copy", label: "Copy top command", text: $cmds[0].title[0:4000]}] else [] end)
+                    + [{type: "dismiss", label: "Dismiss"}])}]
+            )
+          }' <<<"$hits" >"$card"
+      claudeos_card "$card" recall
+      rm -f "$card"
+
+      top=$(jq -r '[.[] | select(.source != "shell")][0].uri // empty' <<<"$hits")
+      body=$(jq -r '.[0:3] | map("\(.rank). \(.title[0:70])") | join("\n")' <<<"$hits")
+      if [[ -n "$top" ]]; then
+        CLAUDEOS_NOTIFY_WAIT=45
+        choice=$(claudeos_notify_action -A "open=Open the top one" "Recall: $count found" "$body")
+        [[ "$choice" == open ]] && xdg-open "$top" >/dev/null 2>&1
+      else
+        claudeos_notify "Recall: $count found" "$body"
+      fi
+      exit 0
+    '';
+  };
+in
+{
+  options.claude-os.recall = {
+    enable = lib.mkEnableOption "local recall: an on-device search index of files, browser history and shell history";
+
+    sources = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.enum [
+          "files"
+          "web"
+          "shell"
+        ]
+      );
+      default = [
+        "files"
+        "web"
+        "shell"
+      ];
+      description = "Which collectors run: documents under `roots`, browser history (URL and title only), fish history.";
+    };
+
+    retentionDays = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 180;
+      description = "How far back the index reaches. Files untouched for longer, and web and shell entries older than this, leave it.";
+    };
+
+    intervalMinutes = lib.mkOption {
+      type = lib.types.ints.between 5 60;
+      default = 30;
+      description = "How often the indexer may run. It only ever runs on AC power.";
+    };
+
+    budgetSeconds = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 240;
+      description = "Wall-clock budget of one indexer run; what is left waits for the next one.";
+    };
+
+    cpuQuota = lib.mkOption {
+      type = lib.types.str;
+      default = "150%";
+      description = "systemd CPUQuota for the indexer unit (100% is one core).";
+    };
+
+    roots = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "~" ];
+      example = [
+        "~"
+        "~/.config/claudeos"
+      ];
+      description = ''
+        Directories whose documents are indexed (`~` is the home directory).
+        Hidden directories are excluded by default, so one that should be
+        indexed is added here as a root of its own; `exclude` still applies
+        beneath it.
+      '';
+    };
+
+    extensions = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "txt"
+        "md"
+        "markdown"
+        "org"
+        "rst"
+        "adoc"
+        "tex"
+        "pdf"
+        "docx"
+        "pptx"
+        "odt"
+        "odp"
+        "ods"
+      ];
+      description = ''
+        File name extensions treated as documents. pdf goes through
+        pdftotext, the office formats through unzip; anything else listed is
+        read as plain text.
+      '';
+    };
+
+    maxTextBytes = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 262144;
+      description = "Text kept per file; the rest of a longer file is not indexed.";
+    };
+
+    maxFileSizeMB = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 64;
+      description = "Files this large or larger are skipped unread.";
+    };
+
+    maxPdfPages = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 60;
+      description = "Pages read from the start of a PDF.";
+    };
+
+    browserHistoryGlobs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        ".config/google-chrome/*/History"
+        ".config/chromium/*/History"
+      ];
+      description = ''
+        Chromium-format History databases, relative to the home directory.
+        Each is copied and read for URL, title and visit time; nothing else in
+        a browser profile is touched.
+      '';
+    };
+
+    exclude = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        # Every hidden file and directory. This one line already covers the
+        # dot-entries below; they are spelled out so they stay excluded when
+        # a hidden directory is made a root or this line is removed.
+        "*/.*"
+        "*/.ssh"
+        "*/.gnupg"
+        "*/.password-store"
+        "*/.local/share/keyrings"
+        "*/.config/sops"
+        "*/.config/age"
+        "*/.config/google-chrome"
+        "*/.config/chromium"
+        "*/.mozilla"
+        "*/.claude"
+        "*/.claude.json"
+        "*/.aws"
+        "*/.kube"
+        "*/.docker"
+        "*/.netrc"
+        "*/.env"
+        "*/.env.*"
+        "*/.git"
+        "*/.cache"
+        "*/.direnv"
+        # Secrets by name
+        "*/secrets"
+        "*secret*"
+        "*credential*"
+        "*password*"
+        "*passwd*"
+        "*/keys.txt"
+        "*id_rsa*"
+        "*id_ed25519*"
+        "*.pem"
+        "*.key"
+        "*.age"
+        "*.gpg"
+        "*.asc"
+        "*.kdbx"
+        "*.p12"
+        "*.pfx"
+        # Bulk that is nobody's document
+        "*/node_modules"
+        "*/cache"
+        "*/Cache"
+        "*/__pycache__"
+        "*/site-packages"
+        "*/vendor"
+      ];
+      description = ''
+        Shell globs (`*` also matches `/`) tested against each path below its
+        root, written `./dir/file`. A match excludes the file, or the whole
+        directory. `/nix` is always excluded. The same list is applied to
+        files reported as opened by other applications.
+      '';
+    };
+
+    secretPatterns = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        ''(pass(word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential|authorization|bearer)[a-z0-9_]*["' ]*[=:] *[^ ]''
+        "set +(-[a-z]+ +)*[a-z0-9_]*(pass|secret|token|key)[a-z0-9_]* +[^ ]"
+        "-----BEGIN [A-Z ]*PRIVATE KEY"
+        "AKIA[0-9A-Z]{16}"
+        "gh[pousr]_[A-Za-z0-9]{20,}"
+        "github_pat_[A-Za-z0-9_]{20,}"
+        "sk-[A-Za-z0-9_-]{20,}"
+        "xox[abprs]-[A-Za-z0-9-]{10,}"
+        "AGE-SECRET-KEY-1[A-Z0-9]+"
+        ''eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}''
+        "[a-z][a-z0-9+.-]*://[^/ @:]+:[^/ @]+@"
+        "[?&](access_token|id_token|refresh_token|code|sig|signature|key|apikey|api_key|auth|session|sessionid|sid|otp|password|pwd|secret|token|x-amz-[a-z-]+)="
+      ];
+      description = ''
+        Case-insensitive extended regular expressions (gawk). A browser or
+        shell entry matching one is not indexed; in a file, each matching
+        line is left out.
+      '';
+    };
+
+    shellExcludePatterns = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "^ *(sudo +|doas +)?(pass|gopass|bw|rbw|op|secret-tool|keepassxc-cli|sops|age|age-keygen|rage|gpg|gpg2|ssh-keygen|ssh-add|openssl|htpasswd|mkpasswd|wg|vault)( |$)"
+        "(curl|wget|xh|http|https)[^|;&]* (-u|--user|-H|--header|--oauth2-bearer) "
+        "(mysql|mariadb|psql|redis-cli|mongosh?)[^|;&]* (-p[^ ]|--password)"
+      ];
+      description = "Further case-insensitive expressions for shell commands only; a matching command is not indexed.";
+    };
+
+    semantic = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Also store an embedding per text chunk and fuse vector rank into
+          the results. Costs the llama-cpp package and a 35 MiB model in the
+          closure, and a fraction of a second per query. Off leaves keyword
+          search, which is complete on its own.
+        '';
+      };
+      model = lib.mkOption {
+        type = lib.types.package;
+        default = defaultModel;
+        defaultText = lib.literalMD "bge-small-en-v1.5, 8-bit GGUF, fetched by hash";
+        description = ''
+          A GGUF embedding model with a 512-token context. Changing it
+          invalidates stored vectors: run `recall --purge` afterwards.
+        '';
+      };
+      threads = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 2;
+        description = "Threads the embedder uses while indexing.";
+      };
+      maxChunksPerFile = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 16;
+        description = "Chunks (about 1000 characters each) embedded from the start of a file. Keyword search still covers the whole kept text.";
+      };
+      maxDistance = lib.mkOption {
+        type = lib.types.strMatching "0?\\.[0-9]+";
+        default = "0.40";
+        description = ''
+          Furthest cosine distance at which the vector side counts an item
+          as a match. With the default model, unrelated text sits at about
+          0.43 and beyond, a clear match below 0.35.
+        '';
+      };
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    environment.systemPackages = [
+      recall
+      indexer
+    ];
+
+    # A plain oneshot on timers.target; it must never touch
+    # graphical-session.target (see modules/apps/jasper.nix).
+    systemd.user.services.claudeos-recall-index = {
+      description = "Index recently touched files, browser history and shell history for local recall";
+      unitConfig.ConditionACPower = true;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = lib.getExe indexer;
+        # Background work that should never be felt: lowest CPU and IO
+        # priority, a hard CPU ceiling, and a wall-clock budget the script
+        # enforces itself (the timeout is only the backstop).
+        Nice = 19;
+        CPUSchedulingPolicy = "idle";
+        IOSchedulingClass = "idle";
+        CPUQuota = cfg.cpuQuota;
+        MemoryHigh = "1G";
+        TimeoutStartSec = cfg.budgetSeconds + 120;
+        # The mechanical half of "nothing leaves the machine".
+        PrivateNetwork = true;
+        SyslogIdentifier = "claudeos-recall";
+      };
+    };
+
+    # OnCalendar, not OnUnitInactiveSec: a run skipped by ConditionACPower
+    # never becomes inactive, so an inactivity timer would not fire again.
+    systemd.user.timers.claudeos-recall-index = {
+      description = "Refresh the local recall index";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*:0/${toString cfg.intervalMinutes}";
+        RandomizedDelaySec = "5min";
+      };
+    };
+  };
+}

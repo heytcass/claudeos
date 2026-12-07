@@ -66,6 +66,7 @@ The script will:
 - Prompt for confirmation (shows disk size and layout)
 - Partition and format the disk with disko
 - Install NixOS with your configuration
+- Create the user accounts in the installed system (userborn creates them from a boot-time unit, so the script runs that unit's command in the chroot; without it the `passwd` step below has no user to act on)
 - Generate hardware-configuration.nix
 - Prepare the system for first boot
 

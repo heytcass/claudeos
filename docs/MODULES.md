@@ -74,7 +74,7 @@ Contents:
 
 ## modules/common/ -- Foundation
 
-Core system configuration shared by all hosts. Imported via `modules/common/default.nix` which pulls in: `boot.nix`, `disko.nix`, `nix.nix`, `users.nix`, `networking.nix`, `locale.nix`, `system.nix`, `secrets.nix`, `snapshots.nix`, `auto-update.nix`, `desktop-update.nix`, `generation-label.nix`, `self-heal.nix`. It also enables `claude-os.autoUpdate` (including `autoApply` — gated on a green VM smoke test) and `claude-os.selfHeal` by default (`lib.mkDefault`).
+Core system configuration shared by all hosts. Imported via `modules/common/default.nix` which pulls in: `boot.nix`, `disko.nix`, `nix.nix`, `users.nix`, `networking.nix`, `locale.nix`, `system.nix`, `secrets.nix`, `snapshots.nix`, `auto-update.nix`, `desktop-update.nix`, `generation-label.nix`, `self-heal.nix`, `claude-helpers.nix`, `rust-init.nix` (the opt-in `claude-os.rustInit.enable` boot entry, gti only; see `docs/RUST-INIT.md`). It also enables `claude-os.autoUpdate` (including `autoApply` — gated on a green VM smoke test) and `claude-os.selfHeal` by default (`lib.mkDefault`).
 
 ### modules/common/boot.nix
 
@@ -127,6 +127,7 @@ User account and shell setup.
 - **SSH keys:** one ed25519 key authorized (`tom@ubuntu-dev`)
 - **Fish:** enabled system-wide (`programs.fish.enable = true`)
 - **Sudo:** sudo-rs (memory-safe Rust sudo) replaces the original sudo — `security.sudo.enable = false`, `security.sudo-rs.enable = true`, same wheel semantics, wheel requires password by default (`lib.mkDefault true`)
+- **Accounts:** userborn (`services.userborn.enable`), a Rust unit that replaces the Perl `update-users-groups.pl` activation script. No password is declared in the repo (`users.mutableUsers` default; the hash lives only in `/etc/shadow`), and userborn leaves an existing shadow entry alone. sops-nix follows automatically: secrets install from `sops-install-secrets.service` after it. On a fresh install the account does not exist until userborn has run, so `install-with-disko.sh` runs it in the chroot before the `passwd` step. `tests/rust-foundation.nix` (`nix build .#rust-foundation-test -L`) plays the Perl-to-userborn crossover and the rollback
 
 ### modules/common/networking.nix
 
@@ -146,6 +147,7 @@ Timezone, locale, and keyboard.
 - **Timezone:** `America/New_York` (via `lib.mkDefault`)
 - **Locale:** `en_US.UTF-8` for all `LC_*` categories
 - **Console:** font `Lat2-Terminus16`, keymap `colemak`
+- **Time sync:** ntpd-rs (`services.ntpd-rs.enable`) in place of systemd-timesyncd, on the default `networking.timeServers` pools, `log-level = "error"` (at the default it logs four lines a second while offline). Check with `ntp-ctl status` or `timedatectl`
 - No `services.xserver.xkb` -- Hyprland sets Colemak in its own input config (`home/hyprland.nix`), and the regreet greeter gets it via `XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT` (`modules/desktop/hyprland.nix`)
 
 ### modules/common/system.nix
@@ -203,7 +205,7 @@ Weekly unattended flake updates with Claude review (`claude-os.autoUpdate`, enab
 - **Flow:** `git pull --rebase --autostash` (keeps e.g. the journal diary's pending known-issues edits intact) → `nix flake update` → test build → **VM smoke-test gate** → Claude (haiku) changelog from `nix store diff-closures` → haiku-generated generation slug written to `generation-label` → commit and verified push (one rebase-and-retry; headless runs need the `github_automation_token` sops secret, else commit-locally + notify) → `nixos-rebuild switch` (autoApply, green gate only) → notification
 - **Breadcrumbs:** every run stamps `~/.local/state/claudeos/last-update-attempt`; success stamps `last-update`, reverts stamp `last-update-revert`. The morning desk and daily brief report "last successful flake update: N days ago" from these, and the health check raises an alert past 14 days — a silently dead updater can no longer hide
 - **VM smoke-test gate** (`vmTest`, on by default; `vmTestTimeout`, 300 s): builds `config.system.build.vm` and boots the fresh generation headless in a throwaway QEMU VM (KVM, 4 GiB, 2 cores, no GPU/graphics, `diskImage = null` so nothing is written). An in-VM service (`claudeos-vm-smoke`, Type=exec so `is-system-running --wait` doesn't deadlock on its own startup job) asserts multi-user.target active, `systemctl --failed` empty, and `display-manager.service` active (GDM's real unit name on NixOS — the literal `gdm.service` never exists, which kept the gate red from 2026-06-12 to 2026-07-07), prints `CLAUDEOS-SMOKE-PASS`/`-FAIL` plus per-failed-unit journal excerpts on the serial console, and powers off; the host script greps the captured console
-- **vmVariant strips hardware-specific config:** disko fileSystems (`disko.enableConfig`), snapper configs + subvolume activation script, btrfs autoScrub, scx, thermald, fwupd, Plymouth — all via `lib.mkVMOverride`. sops secrets can't decrypt in the VM (host SSH key never leaves the host) but install via an activation script, which logs and continues rather than failing a unit
+- **vmVariant strips hardware-specific config:** disko fileSystems (`disko.enableConfig`), snapper configs (which also drops `claudeos-snapper-subvolumes.service`), btrfs autoScrub, scx, thermald, fwupd, Plymouth — all via `lib.mkVMOverride`. sops secrets can't decrypt in the VM (host SSH key never leaves the host); since userborn (2026-12-06) they install from `sops-install-secrets.service`, which would fail there, so the vmVariant disables that unit. The gate also prints `CLAUDEOS-SMOKE-ACCOUNT` (primary user, uid, groups; a missing account fails the gate) , `CLAUDEOS-SMOKE-TIMESYNC` and `CLAUDEOS-SMOKE-BOOTPATH` (prepare-root or nixos-init, plain or overlay `/etc`)
 - **Gate outcomes:** green → commit, push, switch; **no usable `/dev/kvm`** (or `vmTest = false`) → gate skipped, degrades to build-only (commit + push, never switch); red → `flake.lock` reverted, notification with the failing unit list, VM journal excerpt echoed into the unit's own journal, exit 1 → `OnFailure=claude-heal@claudeos-auto-update` hands it to the self-heal agent
 - **autoApply plumbing:** scoped passwordless `sudo /run/current-system/sw/bin/nixos-rebuild` for wheel (`security.sudo-rs.extraRules`, only when `autoApply`); the user is in the `kvm` group (users.nix) so the timer-driven user unit can reach `/dev/kvm`
 - **On build failure:** Claude (opus — rare, high-stakes diagnosis per the cost doctrine) diagnoses, `flake.lock` is reverted, user notified
