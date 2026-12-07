@@ -13,9 +13,12 @@
     ./spotlight.nix
     ./pick.nix
     ./usage.nix
+    ./closure-usage.nix
+    ./recall.nix
     ./contexts
     ./shelf
     ./unifi-endpoint.nix
+    ./friction.nix
   ];
 
   # Enable Claude and Jasper by default (override per-host with `false`)
@@ -33,6 +36,9 @@
   claude-os.monitor.dailyBrief = lib.mkDefault true;
   claude-os.monitor.journalDiary = lib.mkDefault true;
   claude-os.morningDesk.enable = lib.mkDefault true;
+  claude-os.friction.enable = lib.mkDefault true;
+  claude-os.closureUsage.enable = lib.mkDefault true;
+  claude-os.recall.enable = lib.mkDefault true;
 
   # Applications (direct installs — no extra configuration needed)
   # Communication apps (Slack, Discord, Teams) are deliberately NOT packaged:

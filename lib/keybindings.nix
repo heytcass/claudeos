@@ -173,6 +173,22 @@
     icon = "shelf";
   }
   {
+    # Local only: the query never leaves the machine (modules/apps/recall.nix).
+    name = "Recall";
+    command = "recall --card";
+    help = "Recall — find a file, page or command you touched by what it was about; local index, nothing leaves the machine";
+    short = "Recall — find what you touched";
+    keywords = [
+      "recall"
+      "find"
+      "search"
+      "remember"
+      "history"
+    ];
+    icon = "search";
+    prompt = "What was it about…";
+  }
+  {
     name = "Shelve region";
     command = "claudeos-shelve-region";
     help = "Drag a region — the image and the text in it go on the shelf";

@@ -8,7 +8,7 @@ Documentation for secrets management in ClaudeOS.
 
 ### How decryption works
 
-There is **no separate age key file to manage on the host**. sops-nix uses the host's SSH ed25519 key (`/etc/ssh/ssh_host_ed25519_key`), converted to an age key, to decrypt secrets at activation time. This key exists during early boot — unlike a key stored in a user's home directory — so secrets are available before login.
+There is **no separate age key file to manage on the host**. sops-nix uses the host's SSH ed25519 key (`/etc/ssh/ssh_host_ed25519_key`), converted to an age key, to decrypt secrets at boot and on every switch (`sops-install-secrets.service`, ordered after `userborn.service`; an activation script before userborn was adopted on 2026-12-06). This key exists during early boot — unlike a key stored in a user's home directory — so secrets are available before login.
 
 Decrypted secrets appear at `/run/secrets/<name>` with the owner/mode declared in `modules/common/secrets.nix`.
 

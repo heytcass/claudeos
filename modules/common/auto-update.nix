@@ -100,6 +100,22 @@ let
 
       claudeos_export_gh_token
 
+      # The night shift (docs/NIGHT-SHIFT.md) may have left a PR that adapts
+      # the config to this very bump and only works together with it (label
+      # `merge-with-bump`). This lane does not merge it. It names and links it
+      # on every card below, so "the bump broke" or "the bump is staged"
+      # arrives with the prepared fix attached. Read-only, and any failure
+      # (offline, no credential, label not created yet) means no note.
+      prep_note=""
+      prep_url=""
+      if prep_json=$(timeout 20 gh pr list --state open --label merge-with-bump \
+          --json number,title,url --limit 3 2>/dev/null) \
+        && [[ $(jq 'length' <<<"$prep_json" 2>/dev/null || echo 0) -gt 0 ]]; then
+        prep_note=$'\n\n'"Prepared for this bump (docs/NIGHT-SHIFT.md): $(jq -r \
+          '[.[] | "#\(.number) \(.title)"] | join("; ")' <<<"$prep_json")"
+        prep_url=$(jq -r '.[0].url' <<<"$prep_json")
+      fi
+
       # Sync with origin first so we never update/commit on stale history.
       # --autostash (not a manual stash) keeps uncommitted work — e.g. the
       # journal diary's pending docs/known-issues.md edits — riding the
@@ -178,7 +194,8 @@ let
           claudeos_notify --urgency=critical \
             "Update Blocked: VM Smoke Test" "$fail_line"
           claudeos_lane_card auto-update "Update blocked: VM smoke test" "📦" critical \
-            "$fail_line"$'\n\n'"flake.lock reverted; the self-heal agent has the serial-log excerpt."
+            "$fail_line"$'\n\n'"flake.lock reverted; the self-heal agent has the serial-log excerpt.$prep_note" \
+            "$prep_url" "Prep PR"
           git checkout flake.lock
           date -Iseconds > "$STATE_DIR/last-update-revert"
           rm -f ./result ./result-vm "$vm_log"
@@ -238,7 +255,8 @@ let
         # so the autoApply branch below can REPLACE it with the applied state
         # rather than stack a second card.
         claudeos_lane_card auto-update "Flake updated" "📦" normal \
-          "$changelog"$'\n\n'"VM gate: $vm_gate — built and pushed; apply with 'rebuild'."
+          "$changelog"$'\n\n'"VM gate: $vm_gate — built and pushed; apply with 'rebuild'.$prep_note" \
+          "$prep_url" "Prep PR"
 
         ${lib.optionalString cfg.autoApply ''
           if [[ "$vm_gate" == "passed" ]]; then
@@ -270,12 +288,14 @@ let
               claudeos_notify \
                 "Update Staged" "VM smoke test green — applied on next reboot."
               claudeos_lane_card auto-update "Flake updated & staged" "📦" normal \
-                "$changelog"$'\n\n'"VM gate passed — staged on $HOST, active after next reboot."
+                "$changelog"$'\n\n'"VM gate passed — staged on $HOST, active after next reboot.$prep_note" \
+                "$prep_url" "Prep PR"
             else
               claudeos_notify --urgency=critical \
                 "Rebuild Failed" "VM gate was green but staging failed. Run 'rebuild' manually."
               claudeos_lane_card auto-update "Update built, staging failed" "📦" critical \
-                "$changelog"$'\n\n'"VM gate was green but nixos-rebuild boot failed — run 'rebuild' manually."
+                "$changelog"$'\n\n'"VM gate was green but nixos-rebuild boot failed — run 'rebuild' manually.$prep_note" \
+                "$prep_url" "Prep PR"
               rm -f ./result ./result-vm
               exit 1
             fi
@@ -300,7 +320,8 @@ let
         claudeos_notify --urgency=critical \
           "Update Build Failed" "$diagnosis"
         claudeos_lane_card auto-update "Update build failed" "📦" critical \
-          "$diagnosis"$'\n\n'"flake.lock reverted."
+          "$diagnosis"$'\n\n'"flake.lock reverted.$prep_note" \
+          "$prep_url" "Prep PR"
 
         # Revert flake.lock
         git checkout flake.lock
@@ -368,10 +389,13 @@ in
 
     # Throwaway VM used by the smoke-test gate. Boots the next generation
     # headless before it may touch the real machine; strips hardware-specific
-    # config that cannot exist inside QEMU. (sops secrets cannot decrypt in
-    # the VM — the host SSH key never leaves the host — but sops-nix installs
-    # secrets via an activation script here, which logs and continues, so it
-    # cannot fail a unit and redden the gate.)
+    # config that cannot exist inside QEMU. sops secrets cannot decrypt in the
+    # VM (the host SSH key never leaves the host). Under userborn sops-nix
+    # installs them from sops-install-secrets.service instead of an activation
+    # script, and a unit that cannot decrypt fails and would redden the gate
+    # for a reason that says nothing about the generation, so that unit is
+    # switched off below. The gate therefore proves nothing about secrets;
+    # tests/rust-foundation.nix covers the unit's ordering with a test key.
     virtualisation.vmVariant = lib.mkIf cfg.vmTest {
       virtualisation = {
         memorySize = 4096; # MiB
@@ -389,13 +413,13 @@ in
       # in the failed-units list) on 2026-07-18.
       disko.enableConfig = lib.mkVMOverride false;
       services.snapper.configs = lib.mkVMOverride { };
-      system.activationScripts.snapperSubvolumes.text = lib.mkVMOverride "";
       services.btrfs.autoScrub.enable = lib.mkVMOverride false;
       services.scx-loader.enable = lib.mkVMOverride false;
       services.thermald.enable = lib.mkVMOverride false;
       services.fwupd.enable = lib.mkVMOverride false;
       services.throttled.enable = lib.mkVMOverride false;
       boot.plymouth.enable = lib.mkVMOverride false;
+      systemd.services.sops-install-secrets.enable = lib.mkVMOverride false;
 
       systemd.services.claudeos-vm-smoke = {
         description = "ClaudeOS boot smoke test — report verdict on serial console, then power off";
@@ -422,6 +446,25 @@ in
           # month-long silent-revert bug, PR #29).
           displaymgr=$(systemctl is-active display-manager.service || true)
           failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | xargs || true)
+
+          # --- Accounts and time sync --------------------------------------
+          # userborn creates accounts from a unit, not from activation, so
+          # "the primary user exists" is now something a boot can get wrong
+          # while every unit still reports active. A boot without the account
+          # is a boot nobody can log in to, so that one gates. The rest is
+          # printed for whoever reads the serial log. The VM starts from an
+          # empty /etc, so the account is always freshly created (and locked)
+          # here: whether an EXISTING password survives is not something this
+          # VM can show. tests/rust-foundation.nix does that.
+          if account_ids=$(id ${user} 2>&1); then account=ok; else account=missing; fi
+          echo "CLAUDEOS-SMOKE-ACCOUNT $account userborn=$(systemctl is-active userborn.service || true) $account_ids home=$(stat -c '%U:%G:%a' /home/${user} 2>&1 || true) user-manager=$(systemctl is-active "user@$(id -u ${user} 2>/dev/null || echo none).service" || true)"
+          echo "CLAUDEOS-SMOKE-TIMESYNC ntpd-rs=$(systemctl is-active ntpd-rs.service || true) systemd-timesyncd=$(systemctl is-active systemd-timesyncd.service || true)"
+          # Which boot path this was: a plain or overlay /etc, and whether the
+          # generation carries the bash prepare-root (absent under nixos-init,
+          # modules/common/rust-init.nix). Printed so a green run of the
+          # rust-init entry's VM is known to have been one.
+          if [ -e /run/booted-system/prepare-root ]; then bootpath=prepare-root; else bootpath=nixos-init; fi
+          echo "CLAUDEOS-SMOKE-BOOTPATH $bootpath etc=$(awk '$2 == "/etc" { print $3; found = 1 } END { if (!found) print "plain" }' /proc/mounts)"
 
           # --- Hyprland config verification --------------------------------
           # The unit checks above all pass for a system whose *session* is
@@ -477,10 +520,10 @@ in
           # Worth weighing against 0.57: when .conf support is removed, an
           # un-migrated config becomes "broken" here, and that is precisely the
           # case this gate exists to catch before it reaches the boot menu.
-          if [ "$multiuser" = "active" ] && [ "$displaymgr" = "active" ] && [ -z "$failed" ]; then
+          if [ "$multiuser" = "active" ] && [ "$displaymgr" = "active" ] && [ "$account" = "ok" ] && [ -z "$failed" ]; then
             echo "CLAUDEOS-SMOKE-PASS status=$status"
           else
-            echo "CLAUDEOS-SMOKE-FAIL status=$status multi-user=$multiuser display-manager=$displaymgr hyprcfg=$hyprcfg failed=''${failed:-none}"
+            echo "CLAUDEOS-SMOKE-FAIL status=$status multi-user=$multiuser display-manager=$displaymgr account=$account hyprcfg=$hyprcfg failed=''${failed:-none}"
             for u in $failed; do
               echo "--- journal: $u ---"
               journalctl -u "$u" -n 30 --no-pager || true
