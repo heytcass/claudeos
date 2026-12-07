@@ -293,8 +293,60 @@ in
             GIT_EDITOR=true git rebase --continue >/dev/null 2>&1
           fi
         done
+        # Deploy main from the shared checkout, the only tree that tracks it.
+        # A function because two paths end here: a land that just merged, and
+        # a re-run after a land whose deploy was blocked (the branch is merged,
+        # the host is not on main). Without the second path a blocked deploy
+        # could never be retried: the re-run found nothing to land and stopped.
+        deploy_from_main() {
+          shared_branch=$(git -C "$CLAUDEOS_DIR" symbolic-ref --short -q HEAD || true)
+          if [[ "$shared_branch" != main ]]; then
+            echo "claudeos-land: $CLAUDEOS_DIR is on '$shared_branch', not main — not touching it. Landed, NOT deployed." >&2
+            exit 1
+          fi
+          # A `rebuild` whose auto-commit was skipped leaves its slug staged in
+          # generation-label. It's machine-written and this land's own label
+          # commit supersedes it, so drop it rather than let it block the
+          # deploy (and the fast-forward, since main just changed that file).
+          git -C "$CLAUDEOS_DIR" restore --staged --worktree generation-label 2>/dev/null || true
+          # Uncommitted config here would ride into the deploy unreviewed — the
+          # 2026-10-29 failure. Only docs/ may be dirty (the journal diary's
+          # ledger edits wait there for the next rebuild auto-commit).
+          stray=$(git -C "$CLAUDEOS_DIR" status --porcelain --untracked-files=no | cut -c4- | grep -v '^docs/' || true)
+          if [[ -n "$stray" ]]; then
+            echo "claudeos-land: $CLAUDEOS_DIR has uncommitted config changes — not deploying them. Landed, NOT deployed:" >&2
+            echo "$stray" >&2
+            exit 1
+          fi
+          git -C "$CLAUDEOS_DIR" pull -q --ff-only origin main ||
+            { echo "claudeos-land: $CLAUDEOS_DIR can't fast-forward to origin/main. Landed, NOT deployed." >&2; exit 1; }
+
+          if $deploy; then
+            host=$(hostname)
+            # Scoped NOPASSWD rule (auto-update.nix) — no prompt to hang on.
+            if /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nixos-rebuild switch --flake "$CLAUDEOS_DIR#$host"; then
+              echo "claudeos-land: $host switched to $(cat /run/current-system/nixos-version)"
+            else
+              echo "claudeos-land: nixos-rebuild switch failed on $host — main has the change, this host does not. Fix forward from a worktree, or: sudo nixos-rebuild switch --rollback" >&2
+              exit 1
+            fi
+          else
+            echo "claudeos-land: not deployed (--no-deploy) — run 'rebuild' when ready."
+          fi
+        }
+
         if [[ -z "$(git rev-list origin/main..HEAD)" ]]; then
-          echo "claudeos-land: nothing to land — $branch has no commits beyond origin/main."
+          # Nothing to merge. If the shared checkout is behind main, an earlier
+          # land merged and was then blocked before its deploy: finish it. (The
+          # checkout, not nixos-version's revision, is the test: a switch from
+          # a tree with the diary's uncommitted docs/ edits reports "dirty".)
+          shared_head=$(git -C "$CLAUDEOS_DIR" rev-parse HEAD 2>/dev/null || true)
+          if $deploy && [[ "$shared_head" != "$(git rev-parse origin/main)" ]]; then
+            echo "claudeos-land: $branch is already on main, but $CLAUDEOS_DIR is behind it — deploying main."
+            deploy_from_main
+          else
+            echo "claudeos-land: nothing to land — $branch has no commits beyond origin/main."
+          fi
           sweep
           exit 0
         fi
@@ -380,41 +432,7 @@ in
         git branch -q --unset-upstream 2>/dev/null || true
         echo "claudeos-land: PR #$pr merged into main."
 
-        # Deploy from the shared checkout — the only tree that tracks main.
-        shared_branch=$(git -C "$CLAUDEOS_DIR" symbolic-ref --short -q HEAD || true)
-        if [[ "$shared_branch" != main ]]; then
-          echo "claudeos-land: $CLAUDEOS_DIR is on '$shared_branch', not main — not touching it. Landed, NOT deployed." >&2
-          exit 1
-        fi
-        # A `rebuild` whose auto-commit was skipped leaves its slug staged in
-        # generation-label. It's machine-written and this land's own label
-        # commit supersedes it, so drop it rather than let it block the
-        # deploy (and the fast-forward, since main just changed that file).
-        git -C "$CLAUDEOS_DIR" restore --staged --worktree generation-label 2>/dev/null || true
-        # Uncommitted config here would ride into the deploy unreviewed — the
-        # 2026-10-29 failure. Only docs/ may be dirty (the journal diary's
-        # ledger edits wait there for the next rebuild auto-commit).
-        stray=$(git -C "$CLAUDEOS_DIR" status --porcelain --untracked-files=no | cut -c4- | grep -v '^docs/' || true)
-        if [[ -n "$stray" ]]; then
-          echo "claudeos-land: $CLAUDEOS_DIR has uncommitted config changes — not deploying them. Landed, NOT deployed:" >&2
-          echo "$stray" >&2
-          exit 1
-        fi
-        git -C "$CLAUDEOS_DIR" pull -q --ff-only origin main ||
-          { echo "claudeos-land: $CLAUDEOS_DIR can't fast-forward to origin/main. Landed, NOT deployed." >&2; exit 1; }
-
-        if $deploy; then
-          host=$(hostname)
-          # Scoped NOPASSWD rule (auto-update.nix) — no prompt to hang on.
-          if /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nixos-rebuild switch --flake "$CLAUDEOS_DIR#$host"; then
-            echo "claudeos-land: $host switched to $(cat /run/current-system/nixos-version)"
-          else
-            echo "claudeos-land: nixos-rebuild switch failed on $host — main has the change, this host does not. Fix forward from a worktree, or: sudo nixos-rebuild switch --rollback" >&2
-            exit 1
-          fi
-        else
-          echo "claudeos-land: not deployed (--no-deploy) — run 'rebuild' when ready."
-        fi
+        deploy_from_main
 
         sweep
         case "$top" in
