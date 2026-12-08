@@ -1160,7 +1160,7 @@ let
                  res.ksnip = ''' AND coalesce(res.seq, 0) > 0 AS cut_l,
                  res.ksnip = ''' AND length(b.body) > coalesce(res.seq, 0) * $STRIDE + 260 AS cut_r
           FROM res LEFT JOIN fts b ON b.rowid = res.id
-          ORDER BY res.key DESC, res.score DESC, res.ts DESC LIMIT $((limit + 40));"
+          ORDER BY res.key DESC, res.score DESC, res.ts DESC LIMIT $((limit + 120));"
       }
 
       # settle RAW → sets hits (the final list) and count.
@@ -1247,10 +1247,10 @@ let
       ((win_dropped)) && notes+=("Nothing matched in that window. Showing matches from any time.")
       if ((count > 0)) && [[ "$(jq '.[0].partial' <<<"$hits")" == true ]]; then
         list=$(printf '%s, ' "''${toks[@]}")
-        if ((ntoks > 1)); then
-          notes+=("No item has all of: ''${list%, }. Showing partial matches.")
+        if [[ "$(jq 'any(.[]; .matched > 0)' <<<"$raw")" != true ]]; then
+          notes+=("No item contains any of: ''${list%, }. Showing items close in meaning.")
         else
-          notes+=("No item contains: ''${list%, }. Showing related items.")
+          notes+=("No item has all of: ''${list%, }. Showing partial matches.")
         fi
       fi
 
