@@ -275,6 +275,7 @@ let
     text = ''
       ${common}
       BUDGET=${toString cfg.budgetSeconds}
+      BATTERY_BUDGET=${toString cfg.batteryBudgetSeconds}
       MAX_TEXT=${toString cfg.maxTextBytes}
       MAX_MB=${toString cfg.maxFileSizeMB}
       PDF_PAGES=${toString cfg.maxPdfPages}
@@ -304,9 +305,14 @@ let
         shift
       done
 
+      # On battery the run only collects: new files, pages and commands
+      # become keyword-searchable within the short battery budget, and the
+      # embedder (the expensive half) waits for AC. A day unplugged used to
+      # mean nothing touched that day could be found at all.
+      collect_only=0
       if ((force == 0)) && ! on_ac; then
-        echo "on battery: not indexing"
-        exit 0
+        collect_only=1
+        ((BUDGET > BATTERY_BUDGET)) && BUDGET=$BATTERY_BUDGET
       fi
       recall_init || { echo "cannot open the index in $RECALL_DIR" >&2; exit 1; }
       exec 9>"$RECALL_DIR/lock"
@@ -357,11 +363,13 @@ let
       trap 'finish "stopped: on battery"' TERM
       trap 'finish "stopped: interrupted"' INT
 
-      # Leaving AC stops the run within a few seconds, whatever it is doing:
-      # the watcher signals this shell and ends whatever child it is waiting
-      # on (a conversion, the embedder). Every write is one transaction, so a
-      # stop loses the batch in flight and nothing else.
-      if ((force == 0)); then
+      # Leaving AC stops the embedding stage within a few seconds: the
+      # watcher signals this shell and ends the child it is waiting on (the
+      # embedder). Every write is one transaction, so a stop loses the batch
+      # in flight and nothing else. Collection is not watched: it is the
+      # part that may run on battery.
+      watch_power() {
+        ((force == 0)) || return 0
         main=$$
         (
           exec 9>&- # not the lock: a lingering sleep would hold it past the run
@@ -373,7 +381,7 @@ let
           done
         ) &
         watcher=$!
-      fi
+      }
 
       out_of_time() { (($(date +%s) >= deadline)); }
       has_source() { [[ "$SOURCES" == *" $1 "* ]]; }
@@ -747,7 +755,13 @@ let
       sq "DELETE FROM docs WHERE source IN ('web', 'shell') AND ts < $cutoff;"
       recall_gc
       collect_secs=$(($(date +%s) - started))
-      ((SEMANTIC)) && ! out_of_time && embed_pending
+      if ((collect_only)) || { ((force == 0)) && ! on_ac; }; then
+        # Started on battery, or unplugged while collecting.
+        [[ "$result" == ok ]] && result="ok on battery: collected, embeddings wait for AC"
+      elif ((SEMANTIC)) && ! out_of_time; then
+        watch_power
+        embed_pending
+      fi
       finish "$result"
     '';
   };
@@ -851,7 +865,7 @@ let
       case "$mode" in
         status)
           if [[ ! -f "$DB" ]]; then
-            echo "recall: no index yet. The indexer runs on AC power every ${toString cfg.intervalMinutes} minutes; run claudeos-recall-index to start one now."
+            echo "recall: no index yet. The indexer runs every ${toString cfg.intervalMinutes} minutes; run claudeos-recall-index to start one now."
             exit 0
           fi
           last=$(meta_get last_run)
@@ -922,9 +936,9 @@ let
       [[ -n "''${query// /}" ]] || usage
       if [[ ! -f "$DB" ]]; then
         if [[ "$mode" == card ]]; then
-          claudeos_notify "Recall" "No index yet. It builds on AC power; try again in a little while."
+          claudeos_notify "Recall" "No index yet. It builds in the background; try again in a little while."
         else
-          echo "recall: no index yet. The indexer runs on AC power; run claudeos-recall-index to start one now." >&2
+          echo "recall: no index yet. The indexer runs in the background; run claudeos-recall-index to start one now." >&2
         fi
         exit 1
       fi
@@ -1353,13 +1367,23 @@ in
     intervalMinutes = lib.mkOption {
       type = lib.types.ints.between 5 60;
       default = 30;
-      description = "How often the indexer may run. It only ever runs on AC power.";
+      description = "How often the indexer runs. On battery it only collects (keyword search); embedding waits for AC power.";
     };
 
     budgetSeconds = lib.mkOption {
       type = lib.types.ints.positive;
       default = 240;
       description = "Wall-clock budget of one indexer run; what is left waits for the next one.";
+    };
+
+    batteryBudgetSeconds = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 45;
+      description = ''
+        Wall-clock budget of a run on battery, which only collects new items
+        for keyword search and never starts the embedder. Newest files go
+        first; what is left waits for the next run.
+      '';
     };
 
     cpuQuota = lib.mkOption {
@@ -1602,7 +1626,6 @@ in
     # graphical-session.target (see modules/apps/jasper.nix).
     systemd.user.services.claudeos-recall-index = {
       description = "Index recently touched files, browser history and shell history for local recall";
-      unitConfig.ConditionACPower = true;
       serviceConfig = {
         Type = "oneshot";
         ExecStart = lib.getExe indexer;
@@ -1621,8 +1644,8 @@ in
       };
     };
 
-    # OnCalendar, not OnUnitInactiveSec: a run skipped by ConditionACPower
-    # never becomes inactive, so an inactivity timer would not fire again.
+    # No ConditionACPower on the service: the script decides. On battery it
+    # collects within batteryBudgetSeconds and leaves the embedder for AC.
     systemd.user.timers.claudeos-recall-index = {
       description = "Refresh the local recall index";
       wantedBy = [ "timers.target" ];
