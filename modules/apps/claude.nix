@@ -35,7 +35,6 @@
       curl
 
       # Additional libraries that might be needed
-      libz
       icu
     ];
 
