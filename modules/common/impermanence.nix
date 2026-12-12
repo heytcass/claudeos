@@ -137,7 +137,7 @@ let
   ++ lib.optional config.services.btrfs.autoScrub.enable "/var/lib/btrfs"
   # regreet remembers the last user and session (hosts on the Quickshell
   # greeter keep no state).
-  ++ lib.optional config.programs.regreet.enable "/var/lib/regreet";
+  ++ lib.optional config.services.displayManager.regreet.enable "/var/lib/regreet";
 
   defaultFiles = [
     # The machine's identity: journal directory name, DHCP DUID, and what
