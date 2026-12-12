@@ -132,13 +132,13 @@
     # Claude Desktop (via claude-desktop-linux flake)
     # ============================================================================
 
-    # The flake extracts the macOS DMG, patches the Electron app for Linux
-    # (platform detection, tray icons, origin validation), and wraps with
-    # nixpkgs electron. No insecure electron version needed.
+    # The flake repackages Anthropic's official Linux deb. The package and
+    # its extra Chromium flags live in lib/claude-desktop.nix, shared with
+    # the supervised service in home/claude-desktop.nix.
 
     home-manager.users.${user} = {
       home.packages = [
-        inputs.claude-desktop-linux.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop
+        (import ../../lib/claude-desktop.nix { inherit inputs pkgs; })
       ];
     };
 

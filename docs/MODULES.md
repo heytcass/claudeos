@@ -335,7 +335,7 @@ Claude Code CLI and Claude Desktop.
 
 **Claude Code CLI auto-installer:** systemd user service `claude-code-installer` that runs on first login if `~/.local/bin/claude` does not exist. Executes `curl -fsSL https://claude.ai/install.sh | bash`.
 
-**Claude Desktop:** Installed via home-manager using the `claude-desktop-linux` flake input (follows main nixpkgs again). The flake extracts the macOS DMG, patches the Electron app for Linux, and wraps with nixpkgs electron — no insecure electron version needed.
+**Claude Desktop:** Installed via home-manager using the `claude-desktop-linux` flake input (follows main nixpkgs again). The flake repackages Anthropic's official Linux deb and wraps it with Wayland flags. The package is defined once in `lib/claude-desktop.nix`, shared by this module and the supervised service in `home/claude-desktop.nix`, and overridden there with `commandLineArgs = "--password-store=gnome-libsecret"`: Chromium picks its secret store from `XDG_CURRENT_DESKTOP`, doesn't recognize `Hyprland`, and would otherwise use an unencrypted store despite gnome-keyring running.
 
 ### modules/apps/jasper.nix
 
