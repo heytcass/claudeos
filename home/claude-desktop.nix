@@ -20,8 +20,7 @@
 }:
 
 let
-  claudeDesktop =
-    inputs.claude-desktop-linux.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop;
+  claudeDesktop = import ../lib/claude-desktop.nix { inherit inputs pkgs; };
 in
 {
   systemd.user.services.claude-desktop = {
@@ -53,8 +52,9 @@ in
 
     Service = {
       # The bin wrapper injects the Wayland flags (--ozone-platform-hint=auto,
-      # GlobalShortcutsPortal, text-input-v3); calling lib/claude-desktop
-      # directly would silently drop them.
+      # GlobalShortcutsPortal, text-input-v3) and the --password-store flag
+      # set in lib/claude-desktop.nix; calling the binary under
+      # lib/claude-desktop directly would silently drop them.
       ExecStart = "${claudeDesktop}/bin/claude-desktop";
 
       # Restart policy — the one real judgement call in this file.
