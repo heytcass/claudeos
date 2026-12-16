@@ -703,6 +703,11 @@ in
   security.auditd.enable = true;
   security.audit = {
     enable = true;
+    # The default 1024 buffers overflowed at boot (`kauditd hold queue
+    # overflow`, records dropped; known-issues 2026-12-08) in the seconds
+    # before auditd is up to drain it. 8192 buffers is a few MB of kernel
+    # memory, held only while auditd lags.
+    backlogLimit = 8192;
     rules = [
       # Log time changes (potential indicator of log tampering)
       "-a always,exit -F arch=b64 -S adjtimex -S settimeofday -k time-change"
