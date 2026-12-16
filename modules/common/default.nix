@@ -11,11 +11,13 @@
     ./system.nix
     ./secrets.nix
     ./snapshots.nix
+    ./impermanence.nix
     ./auto-update.nix
     ./desktop-update.nix
     ./generation-label.nix
     ./self-heal.nix
     ./claude-helpers.nix
+    ./rust-init.nix
   ];
 
   # Weekly auto-update, fully autonomous: the VM smoke-test gate boots each

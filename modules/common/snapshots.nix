@@ -1,6 +1,12 @@
 # modules/common/snapshots.nix — Snapper btrfs snapshot management.
 # Provides: timeline snapshots (hourly safety net) + pre/post rebuild pairs.
-{ user, pkgs, ... }:
+{
+  config,
+  lib,
+  user,
+  pkgs,
+  ...
+}:
 
 let
   # Shared snapper policy: hourly timeline safety net, plus pruning for the
@@ -23,13 +29,38 @@ in
 {
   # Create .snapshots btrfs subvolumes if they don't exist.
   # The NixOS snapper module creates config files but not the subvolumes themselves.
-  system.activationScripts.snapperSubvolumes.text = ''
-    for path in /.snapshots /home/.snapshots; do
-      if [ ! -e "$path" ]; then
-        ${pkgs.btrfs-progs}/bin/btrfs subvolume create "$path"
-      fi
-    done
-  '';
+  #
+  # A unit, not a system.activationScripts entry (it was one until
+  # 2026-12-06): activation scripts do not run at boot under nixos-init
+  # (modules/common/rust-init.nix), and a unit is the better home anyway: a
+  # failure is a failed unit the health check sees instead of a line in the
+  # activation output, and the ordering against snapper is stated. Only
+  # defined while snapper has configs, so the smoke-test VM (which clears
+  # them: no btrfs there) drops it without a separate override.
+  systemd.services.claudeos-snapper-subvolumes = lib.mkIf (config.services.snapper.configs != { }) {
+    description = "Create the .snapshots btrfs subvolumes snapper expects";
+    wantedBy = [ "multi-user.target" ];
+    before = [
+      "snapperd.service"
+      "snapper-timeline.service"
+      "snapper-cleanup.service"
+    ];
+    unitConfig.RequiresMountsFor = [
+      "/"
+      "/home"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      for path in /.snapshots /home/.snapshots; do
+        if [ ! -e "$path" ]; then
+          ${pkgs.btrfs-progs}/bin/btrfs subvolume create "$path"
+        fi
+      done
+    '';
+  };
 
   services.snapper = {
     snapshotInterval = "hourly";

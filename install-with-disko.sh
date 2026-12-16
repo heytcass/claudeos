@@ -208,6 +208,30 @@ info "Step 5: Installing NixOS..."
 
 nixos-install --flake ".#$HOSTNAME" --no-root-password
 
+# Step 5b: Create the accounts.
+# userborn (modules/common/users.nix) creates users from a systemd unit at
+# boot. nixos-install only runs activation scripts, so at this point /mnt has
+# no /etc/passwd entry for $USERNAME: `passwd` would fail with "user does not
+# exist", and the first boot would create the account locked, with no way in.
+# Run the unit's own command inside the installed system now. It is read from
+# the installed unit file (inside the chroot: the profile symlink points into
+# /mnt's store, not the installer's), so it is the exact command the first
+# boot would run, and that boot then finds the accounts already there.
+info "Step 5b: Creating user accounts (userborn)..."
+# shellcheck disable=SC2016 # expanded by the shell inside the chroot
+nixos-enter --root /mnt -c '
+    unit=/nix/var/nix/profiles/system/etc/systemd/system/userborn.service
+    [ -f "$unit" ] || exit 0
+    cmd=$(sed -n "s/^ExecStart=//p" "$unit")
+    [ -n "$cmd" ] || { echo "no ExecStart in $unit" >&2; exit 1; }
+    mkdir -p /var/lib/userborn
+    USERBORN_MUTABLE_USERS=true \
+    USERBORN_PREVIOUS_CONFIG=/var/lib/userborn/previous-userborn.json \
+        $cmd
+' || error "userborn could not create the accounts in /mnt"
+nixos-enter --root /mnt -c "id $USERNAME" >/dev/null 2>&1 ||
+    error "$USERNAME does not exist in the installed system after userborn ran"
+
 # Step 6: Copy repository to installed system
 info "Step 6: Installing configuration repository..."
 

@@ -34,8 +34,8 @@ themed by `home/hyprland.nix`. When editing it:
   "Compositor config isn't validated by the build".)
 
 - **Deploy = `rebuild`, then pick up the new config.** Hyprland is the default
-  generation on every host (no specialisation since the GNOME rip-out,
-  2026-07-12). After a `switch`, relaunch `qs` to load the newly generated
+  generation on every host (the only specialisation is gti's opt-in COSMIC trial,
+  `docs/COSMIC-TRIAL.md`, where the bar does not run). After a `switch`, relaunch `qs` to load the newly generated
   config — or just reboot. Caveat: switching the machine Claude is running on
   has its own hazards (dry-activate first; commit+push before switching — see
   memory "switch on host kills session").

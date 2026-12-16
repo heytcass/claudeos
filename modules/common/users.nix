@@ -39,6 +39,29 @@
     ];
   };
 
+  # userborn: the Rust replacement for the Perl update-users-groups.pl
+  # activation script (2026-12-06). It runs as userborn.service before
+  # sysinit.target rather than inside activation, and sops-nix follows it
+  # automatically: sops.useSystemdActivation defaults to true under userborn,
+  # so secrets install from sops-install-secrets.service (ordered after
+  # userborn, before sysinit) and no longer from an activation script.
+  #
+  # What keeps the login path intact: no password is declared anywhere in this
+  # repo (users.mutableUsers stays at its default, true; the hash lives only in
+  # /etc/shadow, set with `passwd`), and userborn never rewrites an existing
+  # shadow entry unless the config declares a password. The one-shot
+  # userborn-import-legacy.service carries the Perl script's uid/gid/subuid
+  # allocations across. tests/rust-foundation.nix plays the whole migration
+  # (Perl generation with an imperative password, live switch, cold boot,
+  # rollback) and requires the shadow line, uid and groups to be unchanged.
+  #
+  # A FRESH install is the one place this bites: nixos-install runs activation
+  # scripts but not systemd units, so the account does not exist in /mnt until
+  # userborn has run there. install-with-disko.sh runs it in the chroot before
+  # asking for a password; done by hand, `passwd` fails with "user does not
+  # exist" and the first boot creates a locked account.
+  services.userborn.enable = true;
+
   # Enable fish system-wide
   programs.fish.enable = true;
 

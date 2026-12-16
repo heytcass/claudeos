@@ -224,8 +224,25 @@ keeps half-finished things from dying. Hence:
 5. **The computer's unique knowledge is attention and activity** — what's
    focused, what's half-done, whether you're even there. Web services know
    your calendar; only the OS knows your *state*. Future capabilities should
-   mine this (structured state only — windows, tabs, cwd, git status — never
-   content surveillance).
+   mine this, structured state first: windows, tabs, cwd, git status.
+   *Relaxed 2026-12 (owner decision):* content may be read too, on one
+   condition: it is indexed and queried on this machine only, with no
+   network and no model-API call in the path, behind mechanical exclusions
+   for secrets, and the owner can inspect, forget or purge it at any time
+   (local recall, `modules/apps/recall.nix`). Content that leaves the
+   machine is still surveillance.
+6. **The system evolves from evidence, not from ideas** (2026-12). Beyond
+   healing what breaks, the OS proposes changes to itself from what it
+   measured: packages nothing executed in 90 days, tools run through comma
+   again and again, a window dragged to the same place after every launch
+   (the `evolve/*` lanes: closure review and friction mining). Both sit at
+   the bottom rung: counts are mechanical, one model call writes the
+   change, a script (never the model) checks the diff and opens the PR, and
+   closing a PR unmerged means "never propose this again." Habit-derived
+   proposals are shown locally before anything is pushed, because this repo
+   is public. The night shift is the same idea aimed upstream: a cloud
+   session reads the coming bump's changelogs while the laptop sleeps and
+   leaves the adaptation PR waiting; silent when there is nothing to adapt.
 
 ### On Jasper specifically
 
@@ -390,7 +407,8 @@ These are aesthetic commitments that double as engineering bets:
   protect this property; it is *why NixOS* in one word.
 - **Bleeding-edge plumbing on purpose:** PipeWire, Wayland, systemd-boot,
   systemd-initrd, nftables, sched_ext schedulers, the oxidized userland
-  (sudo-rs, uutils, fish 4, the Rust CLI ring). Trying new system tech is a
+  (sudo-rs, uutils, fish 4, the Rust CLI ring, userborn, ntpd-rs; nixos-init
+  with an overlay /etc as an opt-in boot entry, not the default). Trying new system tech is a
   goal, not a risk to minimize — but *which* risk is set by the blast-radius
   rule, not by this bullet. Adopting the successor early and running the
   experiment both live on this list and are not the same bet.

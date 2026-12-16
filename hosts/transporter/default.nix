@@ -85,6 +85,11 @@
   # boot generations still carry it if a GNOME session is ever needed again.
   claude-os.hyprland.enable = true;
 
+  # The closure-review lane judges packages by what THIS host executed. A
+  # rarely booted testbed would propose dropping whatever it never ran, and
+  # its open PR would hold back gti's. The counter and report stay on.
+  claude-os.closureUsage.review.enable = false;
+
   # TESTBED TRIAL (2026-08-15): the Quickshell greeter, replacing regreet.
   # transporter first BY DESIGN — a broken QML file blanks the whole Quickshell
   # config, and in the greeter that means no way to log in. This is the testbed;

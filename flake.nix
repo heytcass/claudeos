@@ -103,6 +103,26 @@
       # crawls. Run with `nix build .#wifi-undock-test -L`.
       packages.x86_64-linux.wifi-undock-test = nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./tests/wifi-undock.nix;
 
+      # The userborn/ntpd-rs crossover on an installed machine: Perl
+      # generation with an imperative password, live switch, cold boot,
+      # rollback. sops-nix is passed in for its module and its published
+      # test key. Run with `nix build .#rust-foundation-test -L`.
+      packages.x86_64-linux.rust-foundation-test =
+        nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest
+          {
+            imports = [ ./tests/rust-foundation.nix ];
+            _module.args = { inherit sops-nix; };
+          };
+
+      # The proof claude-os.impermanence has to pass before it is enabled
+      # anywhere (docs/IMPERMANENCE.md). It formats a disk with the real
+      # disko layout, hence the disko module.
+      # Run with `nix build .#impermanence-test -L`.
+      packages.x86_64-linux.impermanence-test = nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest {
+        imports = [ ./tests/impermanence.nix ];
+        defaults.imports = [ disko.nixosModules.disko ];
+      };
+
       # Validate host configurations with `nix flake check`, plus a headless
       # stand-in that imports only modules/shared — the shape of a consumer
       # this repo can't see (no home-manager, Stylix, or specialArgs).

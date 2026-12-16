@@ -45,7 +45,11 @@ let
   #
   # argv mirrors hyprland-uwsm.desktop's Exec line:
   #   uwsm start -e -D Hyprland hyprland.desktop
-  sessions = [
+  #
+  # This list is the DEFAULT of `claude-os.greeter.sessions`. The option exists
+  # so a specialisation that swaps the desktop (modules/desktop/cosmic-trial.nix)
+  # can swap the session with it; hosts leave it alone.
+  defaultSessions = [
     {
       name = "Hyprland (UWSM)";
       command = [
@@ -58,6 +62,7 @@ let
       ];
     }
   ];
+  inherit (cfg) sessions;
 
   greeterConfigQml = ''
     pragma Singleton
@@ -253,6 +258,33 @@ in
         to the login screen. They live in their own dynamically loaded QML file
         (modules/desktop/greeter-extras/Extras.qml), so an error there cannot
         take the login card down.
+      '';
+    };
+
+    sessions = lib.mkOption {
+      type = lib.types.nonEmptyListOf (
+        lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              description = "Label shown in the greeter's session picker.";
+            };
+            command = lib.mkOption {
+              type = lib.types.nonEmptyListOf lib.types.str;
+              description = "The argv greetd launches for this session.";
+            };
+          };
+        }
+      );
+      internal = true;
+      default = defaultSessions;
+      defaultText = lib.literalMD "the single \"Hyprland (UWSM)\" session";
+      description = ''
+        Sessions the greeter offers. The first is preselected, and it is the
+        one the text fallback (`fallback.enable`) starts. Internal: it exists so
+        a specialisation that replaces the desktop can replace the session in
+        the same breath. A host must not use it to offer the plain Hyprland
+        entry (see the comment on the default in greeter.nix).
       '';
     };
 

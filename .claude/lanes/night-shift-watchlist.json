@@ -1,0 +1,425 @@
+{
+  "schema": 1,
+  "about": "Load-bearing components of this system, for the night-shift lane (.claude/lanes/night-shift.md). 'source' names the flake input that delivers the component. 'version' lists files in nixpkgs whose matching lines carry the version (compared at the locked and incoming revs). 'watch' maps a flake input name to paths in that input's repository whose contents are diffed between the two revs (NixOS / home-manager module sources, release notes). 'changelog' is where upstream describes its changes. 'ours' is where this repository configures the component. 'look_for' records what has bitten before or is known to be fragile. A version 'pattern' is a POSIX extended regular expression written without backslashes (use [[:space:]] and [.]). Every path, URL and repository named here is checked by `night-shift-delta.sh --verify`.",
+  "default_version_pattern": "^  version = \"",
+  "global": {
+    "about": "Files that describe NixOS-wide and home-manager-wide renames and removals. Diffed on every run, whatever else changed.",
+    "watch": {
+      "nixpkgs": [
+        "nixos/doc/manual/release-notes/rl-2705.section.md",
+        "doc/release-notes/rl-2705.section.md",
+        "nixos/modules/rename.nix",
+        "pkgs/top-level/aliases.nix"
+      ],
+      "home-manager": [
+        "docs/release-notes/rl-2705.md",
+        "modules/deprecations.nix",
+        "modules/misc/news"
+      ]
+    },
+    "look_for": "The release-notes file is named after the NEXT NixOS release (rl-YYMM). When `nixos/doc/manual/release-notes` gains a newer file at the incoming rev, read that one too and update these paths in a separate human PR (this lane may not edit .claude/). Each home-manager news entry is one small file with a `condition` naming the option it concerns."
+  },
+  "components": [
+    {
+      "id": "hyprland",
+      "source": "nixpkgs",
+      "why": "The compositor. Its config grammar is not checked by any Nix build; 0.55 changed windowrule grammar and the config built green and was rejected at runtime.",
+      "version": [{ "path": "pkgs/by-name/hy/hyprland/package.nix" }],
+      "watch": {
+        "nixpkgs": ["nixos/modules/programs/wayland/hyprland.nix"],
+        "home-manager": ["modules/services/window-managers/hyprland"]
+      },
+      "changelog": [
+        { "kind": "github-releases", "repo": "hyprwm/Hyprland", "url": "https://github.com/hyprwm/Hyprland/releases" },
+        { "kind": "docs", "url": "https://wiki.hypr.land/" },
+        { "kind": "docs-source", "repo": "hyprwm/hyprland-wiki", "url": "https://github.com/hyprwm/hyprland-wiki" }
+      ],
+      "ours": ["home/hyprland.nix", "modules/desktop/hyprland.nix", "lib/keybindings.nix", "modules/desktop/hyprland-crash-capture.nix", "modules/common/auto-update.nix"],
+      "look_for": "The config is Lua (`configType = \"lua\"` in home/hyprland.nix), rendered by home-manager into hyprland.lua. Check: renamed or removed `hl.*` API functions, event names used with `hl.on(...)`, dispatcher names, config variable (settings) renames, window/layer/workspace rule field names, bind flag names (unknown bind options are dropped silently), `--verify-config` behavior, hyprctl subcommands and JSON field names read by scripts and by the bar (`hyprctl ... -j`), socket2 event names. Release notes mark these under headings such as 'Breaking changes'."
+    },
+    {
+      "id": "hypr-ecosystem",
+      "source": "nixpkgs",
+      "why": "hypridle (idle lock), hyprlock (lock screen), hyprpaper (wallpaper) and the Hyprland portal each have their own config format and release cadence.",
+      "version": [
+        { "path": "pkgs/by-name/hy/hypridle/package.nix" },
+        { "path": "pkgs/by-name/hy/hyprlock/package.nix" },
+        { "path": "pkgs/by-name/hy/hyprpaper/package.nix" },
+        { "path": "pkgs/by-name/xd/xdg-desktop-portal-hyprland/package.nix" }
+      ],
+      "watch": {
+        "nixpkgs": ["nixos/modules/services/wayland/hypridle.nix", "nixos/modules/config/xdg/portal.nix"],
+        "home-manager": ["modules/services/hypridle.nix", "modules/services/hyprpaper.nix", "modules/programs/hyprlock.nix"]
+      },
+      "changelog": [
+        { "kind": "github-releases", "repo": "hyprwm/hypridle", "url": "https://github.com/hyprwm/hypridle/releases" },
+        { "kind": "github-releases", "repo": "hyprwm/hyprlock", "url": "https://github.com/hyprwm/hyprlock/releases" },
+        { "kind": "github-releases", "repo": "hyprwm/hyprpaper", "url": "https://github.com/hyprwm/hyprpaper/releases" },
+        { "kind": "github-releases", "repo": "hyprwm/xdg-desktop-portal-hyprland", "url": "https://github.com/hyprwm/xdg-desktop-portal-hyprland/releases" }
+      ],
+      "ours": ["home/hyprland.nix", "modules/desktop/hyprland.nix", "lib/wallpaper.nix"],
+      "look_for": "hyprlock widget/keyword renames, hypridle listener keys, hyprpaper IPC and config keys (lib/wallpaper.nix drives it), portal config keys under `xdg.portal`. A hyprlock built for a newer Hyprland than the running one has wedged the lock before."
+    },
+    {
+      "id": "uwsm",
+      "source": "nixpkgs",
+      "why": "The session is launched as `uwsm start -e -D Hyprland hyprland.desktop`; the greeter hardcodes that argv.",
+      "version": [{ "path": "pkgs/by-name/uw/uwsm/package.nix" }],
+      "watch": { "nixpkgs": ["nixos/modules/programs/wayland/uwsm.nix"] },
+      "changelog": [{ "kind": "github-releases", "repo": "Vladimir-csp/uwsm", "url": "https://github.com/Vladimir-csp/uwsm/releases" }],
+      "ours": ["modules/desktop/greeter.nix", "modules/desktop/hyprland.nix", "home/hyprland.nix"],
+      "look_for": "Changed `uwsm start` flags, changed desktop-entry ID handling, changed names of the session targets and slices that user units bind to (graphical-session.target, wayland-session@*.target)."
+    },
+    {
+      "id": "quickshell",
+      "source": "nixpkgs",
+      "why": "The bar, the notification daemon, the summon, and the login greeter are all QML run by Quickshell. One QML file that fails to load blanks the whole bar; no Nix build loads QML.",
+      "version": [{ "path": "pkgs/by-name/qu/quickshell/package.nix" }],
+      "watch": {},
+      "changelog": [
+        { "kind": "web", "url": "https://quickshell.org/changelog" },
+        { "kind": "web", "url": "https://git.outfoxxed.me/quickshell/quickshell/src/branch/master/changelog" },
+        { "kind": "github-mirror", "repo": "quickshell-mirror/quickshell", "url": "https://github.com/quickshell-mirror/quickshell" }
+      ],
+      "ours": ["home/quickshell", "modules/desktop/greeter", "modules/desktop/greeter-extras", "modules/desktop/greeter.nix", "lib/quickshell-theme.nix", "lib/quickshell-motion.nix", ".claude/rules/quickshell-qml.md"],
+      "look_for": "Removed or renamed QML types and properties in the modules the bar imports (grep `^import Quickshell` under home/quickshell for the list: Quickshell, Quickshell.Io, Quickshell.Hyprland, Quickshell.Wayland, Quickshell.Services.* and others), changed defaults, changed `qs` CLI flags (`qs -p`, `qs ipc call`), and anything about Quickshell.Services.Greetd (the login screen). The per-release files in the mirror's `changelog/` directory list breaking changes first. Also check Qt itself: a Qt minor bump can change QML behavior."
+    },
+    {
+      "id": "greetd",
+      "source": "nixpkgs",
+      "why": "Login. greetd runs cage, which runs the Quickshell greeter (regreet is kept only as the disabled fallback and on an older transporter trial). A broken greeter means no way to log in.",
+      "version": [
+        { "path": "pkgs/by-name/gr/greetd/package.nix" },
+        { "path": "pkgs/by-name/re/regreet/package.nix" },
+        { "path": "pkgs/by-name/ca/cage/package.nix" }
+      ],
+      "watch": {
+        "nixpkgs": [
+          "nixos/modules/services/display-managers/greetd.nix",
+          "nixos/modules/services/display-managers/regreet.nix",
+          "nixos/modules/security/pam.nix"
+        ]
+      },
+      "changelog": [
+        { "kind": "web", "url": "https://git.sr.ht/~kennylevinsen/greetd/refs" },
+        { "kind": "github-releases", "repo": "rharish101/ReGreet", "url": "https://github.com/rharish101/ReGreet/releases" },
+        { "kind": "github-releases", "repo": "cage-kiosk/cage", "url": "https://github.com/cage-kiosk/cage/releases" }
+      ],
+      "ours": ["modules/desktop/greeter.nix", "modules/desktop/hyprland.nix", "hosts/transporter/default.nix", "hosts/gti/default.nix"],
+      "look_for": "`services.greetd.settings` shape, the `greeter` user and its groups, `services.displayManager.regreet` option names (the module moved once already), the `agreety` binary used as the text fallback, cage flags (`-s -d`), PAM service option names (`security.pam.services.<name>.enableGnomeKeyring`)."
+    },
+    {
+      "id": "pipewire",
+      "source": "nixpkgs",
+      "why": "All audio and Bluetooth audio.",
+      "version": [
+        { "path": "pkgs/by-name/pi/pipewire/package.nix" },
+        { "path": "pkgs/by-name/wi/wireplumber/package.nix" },
+        { "path": "pkgs/by-name/bl/bluez-headers/package.nix" }
+      ],
+      "watch": {
+        "nixpkgs": [
+          "nixos/modules/services/desktops/pipewire/pipewire.nix",
+          "nixos/modules/services/desktops/pipewire/wireplumber.nix",
+          "nixos/modules/services/hardware/bluetooth.nix"
+        ]
+      },
+      "changelog": [
+        { "kind": "web", "url": "https://gitlab.freedesktop.org/pipewire/pipewire/-/raw/master/NEWS" },
+        { "kind": "web", "url": "https://gitlab.freedesktop.org/pipewire/wireplumber/-/raw/master/NEWS.rst" }
+      ],
+      "ours": ["modules/desktop/audio.nix", "home/hyprland.nix", "home/quickshell"],
+      "look_for": "WirePlumber config format or key changes (0.4 to 0.5 moved from Lua to conf files), `services.pipewire.*` option renames, `wpctl` / `pw-cli` output or argument changes used by keybinds and the bar, `hardware.bluetooth.settings` keys."
+    },
+    {
+      "id": "kernel",
+      "source": "nixpkgs",
+      "why": "Both hosts run `pkgs.linuxPackages_latest`, so a new kernel series arrives the week nixpkgs moves the alias.",
+      "version": [
+        { "path": "pkgs/top-level/linux-kernels.nix", "pattern": "^[[:space:]]*linux_(latest|default) = packages[.]" },
+        { "path": "pkgs/os-specific/linux/kernel/kernels-org.json", "pattern": "\"version\":" }
+      ],
+      "watch": { "nixpkgs": ["nixos/modules/system/boot/kernel.nix"] },
+      "changelog": [
+        { "kind": "web", "url": "https://kernelnewbies.org/LinuxVersions" },
+        { "kind": "web", "url": "https://www.kernel.org/releases.json" }
+      ],
+      "ours": ["modules/common/boot.nix", "modules/common/system.nix", "hosts/gti/default.nix", "hosts/gti/hardware-configuration.nix", "hosts/transporter/default.nix", "hosts/transporter/hardware-configuration.nix"],
+      "look_for": "Only a change of SERIES (the `linux_latest = packages.linux_X_Y` line) needs a changelog read; patch releases do not. On a series change: kernel parameters in `boot.kernelParams` that were renamed or removed, i915/xe parameters set per host, sysctl keys in `boot.kernel.sysctl`, modules named in `boot.kernelModules` / `boot.initrd.*KernelModules` that were renamed or built in, and whether the packaged scx schedulers support the new series."
+    },
+    {
+      "id": "scx",
+      "source": "nixpkgs",
+      "why": "sched_ext scheduler (scx_bpfland via scx-loader). An experimental component: scx_lavd 1.1.3 once froze all CPUs repeatedly after a routine bump, and nixpkgs replaced `services.scx` with `services.scx-loader` on 2026-11-10.",
+      "version": [{ "path": "pkgs/os-specific/linux/scx/scx_rustscheds.nix" }],
+      "watch": { "nixpkgs": ["nixos/modules/services/scheduling/scx-loader.nix"] },
+      "changelog": [{ "kind": "github-releases", "repo": "sched-ext/scx", "url": "https://github.com/sched-ext/scx/releases" }],
+      "ours": ["modules/common/system.nix", "hosts/transporter/default.nix", "modules/common/auto-update.nix", "docs/known-issues.md"],
+      "look_for": "Scheduler removed or renamed (the config names `scx_bpfland`), scx_loader config keys (`default_sched`, per-mode flags), `services.scx-loader.*` option changes, minimum kernel version, and any release note about stalls, watchdog evictions or regressions in scx_bpfland. A regression note with no config fix is an issue, not a PR."
+    },
+    {
+      "id": "systemd",
+      "source": "nixpkgs",
+      "why": "Boot loader (systemd-boot), initrd, logind, resolved, oomd, user units and timers that carry every background lane.",
+      "version": [{ "path": "pkgs/os-specific/linux/systemd/default.nix" }],
+      "watch": {
+        "nixpkgs": [
+          "nixos/modules/system/boot/loader/systemd-boot/systemd-boot.nix",
+          "nixos/modules/system/boot/systemd/logind.nix",
+          "nixos/modules/system/boot/systemd/oomd.nix",
+          "nixos/modules/system/boot/systemd/initrd.nix",
+          "nixos/modules/system/boot/resolved.nix",
+          "nixos/modules/system/boot/plymouth.nix",
+          "nixos/modules/config/zram.nix"
+        ]
+      },
+      "changelog": [{ "kind": "web", "url": "https://raw.githubusercontent.com/systemd/systemd/main/NEWS" }],
+      "ours": ["modules/common/boot.nix", "modules/common/system.nix", "modules/common/networking.nix", "modules/common/disko.nix", "modules/common/generation-label.nix", "modules/desktop/hyprland.nix", "modules/desktop/plymouth.nix"],
+      "look_for": "Only a MAJOR version change (262 to 263) needs a NEWS read. NEWS lists removals under 'Announcements of Future Feature Removals and Incompatible Changes' and gives the release in which each removal lands. Check unit directives used in this repo's `serviceConfig` / `unitConfig` / `timerConfig`, `services.logind.settings.Login.*` keys, `services.resolved.settings.Resolve.*` keys, systemd-boot loader options, `systemd.oomd` options."
+    },
+    {
+      "id": "networking",
+      "source": "nixpkgs",
+      "why": "NetworkManager with the iwd Wi-Fi backend, a dispatcher script and a reconcile unit that turn Wi-Fi off when docked and back on when undocked. That logic broke four times before it got a VM test.",
+      "version": [
+        { "path": "pkgs/by-name/ne/networkmanager/package.nix" },
+        { "path": "pkgs/by-name/iw/iwd/package.nix" }
+      ],
+      "watch": {
+        "nixpkgs": [
+          "nixos/modules/services/networking/networkmanager.nix",
+          "nixos/modules/services/networking/iwd.nix",
+          "nixos/modules/services/networking/nftables.nix",
+          "nixos/modules/services/networking/firewall.nix",
+          "nixos/modules/services/networking/ssh/sshd.nix"
+        ]
+      },
+      "changelog": [
+        { "kind": "web", "url": "https://gitlab.freedesktop.org/NetworkManager/NetworkManager/-/raw/main/NEWS" },
+        { "kind": "web", "url": "https://git.kernel.org/pub/scm/network/wireless/iwd.git/plain/ChangeLog" }
+      ],
+      "ours": ["modules/common/networking.nix", "tests/wifi-undock.nix"],
+      "look_for": "`networking.networkmanager.*` option renames (wifi.backend, wifi.scanRandMacAddress, dispatcherScripts), dispatcher event names and environment variables, `nmcli` syntax used in the scripts, `services.openssh.settings` keys. Any change here should name `nix build .#wifi-undock-test -L` in the PR body as the check to run."
+    },
+    {
+      "id": "fish",
+      "source": "nixpkgs",
+      "why": "Login shell, plus fish functions that wrap the system's own commands.",
+      "version": [
+        { "path": "pkgs/by-name/fi/fish/package.nix" },
+        { "path": "pkgs/by-name/st/starship/package.nix" }
+      ],
+      "watch": {
+        "nixpkgs": ["nixos/modules/programs/fish.nix"],
+        "home-manager": ["modules/programs/fish.nix", "modules/programs/starship.nix"]
+      },
+      "changelog": [
+        { "kind": "github-releases", "repo": "fish-shell/fish-shell", "url": "https://github.com/fish-shell/fish-shell/releases" },
+        { "kind": "web", "url": "https://fishshell.com/docs/current/relnotes.html" },
+        { "kind": "github-releases", "repo": "starship/starship", "url": "https://github.com/starship/starship/releases" }
+      ],
+      "ours": ["home/shell/fish.nix", "home/shell/starship.nix", "home/shell/cli-tools.nix", "modules/common/users.nix"],
+      "look_for": "Fish release notes have a 'Deprecations and removed features' section and feature flags that flip default. Check builtins and syntax used in the functions in home/shell/fish.nix, the two plugins pinned there by rev (fzf.fish, puffer-fish), and starship module/key renames in home/shell/starship.nix."
+    },
+    {
+      "id": "ghostty",
+      "source": "nixpkgs",
+      "why": "The terminal every Claude lane and keybind opens.",
+      "version": [{ "path": "pkgs/by-name/gh/ghostty/package.nix" }],
+      "watch": { "home-manager": ["modules/programs/ghostty.nix"] },
+      "changelog": [{ "kind": "web", "url": "https://ghostty.org/docs/install/release-notes" }],
+      "ours": ["home/ghostty.nix", "modules/apps/terminals.nix", "lib/claude-script.nix"],
+      "look_for": "Renamed or removed config keys, changed CLI flags used to launch it (`-e`, `--class`, `--title`, `--working-directory`), changed app-id / window class that Hyprland rules match on."
+    },
+    {
+      "id": "sudo-rs",
+      "source": "nixpkgs",
+      "why": "The only sudo. The auto-update lane's `nixos-rebuild boot` depends on a NOPASSWD rule written for it.",
+      "version": [{ "path": "pkgs/by-name/su/sudo-rs/package.nix" }],
+      "watch": { "nixpkgs": ["nixos/modules/security/sudo-rs.nix"] },
+      "changelog": [{ "kind": "web", "url": "https://github.com/trifectatechfoundation/sudo-rs/blob/main/CHANGELOG.md" }],
+      "ours": ["modules/common/users.nix", "modules/common/auto-update.nix", "modules/common/system.nix"],
+      "look_for": "`security.sudo-rs.extraRules` shape, sudoers features sudo-rs drops or starts enforcing, wrapper path (`/run/wrappers/bin/sudo`)."
+    },
+    {
+      "id": "snapper-btrfs",
+      "source": "nixpkgs",
+      "why": "Hourly btrfs snapshots and the scheduled scrub.",
+      "version": [{ "path": "pkgs/by-name/sn/snapper/package.nix" }],
+      "watch": { "nixpkgs": ["nixos/modules/services/misc/snapper.nix", "nixos/modules/tasks/filesystems/btrfs.nix"] },
+      "changelog": [{ "kind": "github-releases", "repo": "openSUSE/snapper", "url": "https://github.com/openSUSE/snapper/releases" }],
+      "ours": ["modules/common/snapshots.nix", "modules/common/system.nix", "modules/common/disko.nix", "modules/common/auto-update.nix"],
+      "look_for": "`services.snapper.configs.<name>` keys, snapper config variable names (TIMELINE_*, NUMBER_*), `services.btrfs.autoScrub` options."
+    },
+    {
+      "id": "nix",
+      "source": "nixpkgs",
+      "why": "The package manager itself, nh, and the settings every lane's `nix build` runs under.",
+      "version": [
+        { "path": "pkgs/tools/package-management/nix/default.nix", "pattern": "^[[:space:]]*(stable|latest) = " },
+        { "path": "pkgs/by-name/nh/nh/package.nix" }
+      ],
+      "watch": { "nixpkgs": ["nixos/modules/services/system/nix-daemon.nix", "nixos/modules/programs/nh.nix", "nixos/modules/programs/nix-ld.nix"] },
+      "changelog": [
+        { "kind": "web", "url": "https://github.com/NixOS/nix/tree/master/doc/manual/source/release-notes" },
+        { "kind": "github-releases", "repo": "nix-community/nh", "url": "https://github.com/nix-community/nh/releases" }
+      ],
+      "ours": ["modules/common/nix.nix", "modules/common/claude-helpers.nix", "modules/common/auto-update.nix", ".github/workflows/validate.yml"],
+      "look_for": "Only a change of the `stable = ... nix_2_NN` line needs a release-notes read. Check `nix.settings` keys (experimental-features, use-xdg-base-directories, flake-registry), CLI commands the lanes script (`nix flake update`, `nix store diff-closures`, `nix build --dry-run`, `nix fmt -- --ci`, `nix flake show --json`), and `programs.nh` options. A finding that touches .github/ is an issue, not a PR."
+    },
+    {
+      "id": "desktop-services",
+      "source": "nixpkgs",
+      "why": "Small freedesktop pieces the session is assembled from: location for night light, the secret service, the GTK portal, D-Bus broker.",
+      "version": [
+        { "path": "pkgs/by-name/ge/geoclue2/package.nix" },
+        { "path": "pkgs/by-name/gn/gnome-keyring/package.nix" },
+        { "path": "pkgs/by-name/xd/xdg-desktop-portal-gtk/package.nix" },
+        { "path": "pkgs/by-name/db/dbus-broker/package.nix", "pattern": "^  version = \"" }
+      ],
+      "watch": {
+        "nixpkgs": [
+          "nixos/modules/services/desktops/geoclue2.nix",
+          "nixos/modules/services/desktops/gnome/gnome-keyring.nix",
+          "nixos/modules/services/system/dbus.nix"
+        ],
+        "home-manager": ["modules/services/redshift-gammastep"]
+      },
+      "changelog": [
+        { "kind": "web", "url": "https://gitlab.freedesktop.org/geoclue/geoclue/-/raw/master/NEWS" },
+        { "kind": "web", "url": "https://gitlab.gnome.org/GNOME/gnome-keyring/-/raw/main/NEWS" }
+      ],
+      "ours": ["modules/desktop/hyprland.nix", "home/hyprland.nix", "modules/common/system.nix"],
+      "look_for": "`services.geoclue2.*` option shape (appConfig, the static source), `services.gammastep` options in home-manager, gnome-keyring components and PAM hookup, `services.dbus.implementation`."
+    },
+    {
+      "id": "home-manager",
+      "source": "home-manager",
+      "why": "Owns every file under the user's home, including the generated Hyprland config. It follows master, so option removals arrive without a release.",
+      "watch": {
+        "home-manager": [
+          "nixos/common.nix",
+          "modules/files.nix",
+          "modules/misc/xdg",
+          "modules/programs/vscode",
+          "modules/programs/git.nix",
+          "modules/programs/delta.nix",
+          "modules/programs/atuin.nix",
+          "modules/programs/yazi.nix",
+          "modules/programs/zathura.nix",
+          "modules/programs/fastfetch.nix",
+          "modules/programs/gh.nix"
+        ]
+      },
+      "changelog": [
+        { "kind": "github-tree", "repo": "nix-community/home-manager", "url": "https://github.com/nix-community/home-manager/tree/master/docs/release-notes" },
+        { "kind": "github-tree", "repo": "nix-community/home-manager", "url": "https://github.com/nix-community/home-manager/tree/master/modules/misc/news" }
+      ],
+      "ours": ["home", "lib/mkSystem.nix", "modules/common/auto-update.nix"],
+      "look_for": "New files under modules/misc/news/<year>/<month>/ (each announces one change), `mkRenamedOptionModule` / `mkRemovedOptionModule` / `mkChangedOptionModule` lines added to any watched module or to modules/deprecations.nix, changed option defaults gated on `home.stateVersion`. The Hyprland module's `configType` and the name of the file it generates (hyprland.lua vs hyprland.conf) are read by modules/common/auto-update.nix."
+    },
+    {
+      "id": "stylix",
+      "source": "stylix",
+      "why": "Every color and font in the system comes from Stylix's base16 scheme; the bar's Theme.qml is generated from `config.lib.stylix.colors`.",
+      "watch": {
+        "stylix": [
+          "stylix/palette.nix",
+          "stylix/colors.nix",
+          "stylix/fonts.nix",
+          "stylix/cursor.nix",
+          "stylix/target.nix",
+          "modules/hyprland",
+          "modules/hyprlock",
+          "modules/hyprpaper",
+          "modules/ghostty",
+          "modules/fish",
+          "modules/gtk",
+          "modules/qt",
+          "modules/plymouth",
+          "modules/gnome",
+          "modules/kde",
+          "modules/rofi"
+        ]
+      },
+      "changelog": [
+        { "kind": "github-commits", "repo": "nix-community/stylix", "url": "https://github.com/nix-community/stylix/releases" },
+        { "kind": "docs", "url": "https://nix-community.github.io/stylix/" }
+      ],
+      "ours": ["modules/desktop/theme.nix", "lib/theme.nix", "lib/quickshell-theme.nix", "modules/desktop/plymouth.nix", "modules/desktop/greeter.nix", "home/hyprland.nix"],
+      "look_for": "Stylix has no changelog file; breaking changes are commits whose subject has `!:` (conventional commits) or says 'remove' / 'rename' / 'deprecate'. Check `stylix.targets.<name>` names this repo sets (gnome, kde, rofi, plymouth), `config.lib.stylix.colors` attribute names (withHashtag, base00..base0F), `stylix.polarity`, `stylix.fonts.*`, `stylix.cursor.*`, and targets that become enabled by default (autoEnable) and start writing a file this repo also writes. The flake input still points at the pre-move repository name; GitHub redirects it."
+    },
+    {
+      "id": "sops-nix",
+      "source": "sops-nix",
+      "why": "Secrets for the automation token and the personal lanes. A failure here is silent until a lane needs its secret.",
+      "watch": { "sops-nix": ["modules/sops", "README.md"] },
+      "changelog": [{ "kind": "github-commits", "repo": "Mic92/sops-nix", "url": "https://github.com/Mic92/sops-nix" }],
+      "ours": ["modules/common/secrets.nix"],
+      "look_for": "`sops.secrets.<name>` option renames (owner, mode, path, neededForUsers), `sops.age.*` key options, the /run/secrets layout. This lane may not touch secrets/ or .sops.yaml, so a finding that needs either is an issue."
+    },
+    {
+      "id": "disko",
+      "source": "disko",
+      "why": "Declares the disk layout. Wrong output here is the most expensive mistake in the repository, and it only shows at install time.",
+      "watch": { "disko": ["module.nix", "lib/types/gpt.nix", "lib/types/btrfs.nix", "lib/types/disk.nix", "lib/types/filesystem.nix", "lib/types/swap.nix", "lib/default.nix"] },
+      "changelog": [{ "kind": "github-releases", "repo": "nix-community/disko", "url": "https://github.com/nix-community/disko/releases" }],
+      "ours": ["modules/common/disko.nix", "hosts/gti/default.nix", "hosts/transporter/default.nix", "install-with-disko.sh"],
+      "look_for": "Renamed or removed type options, changed defaults for mount options or partition alignment, `disko.enableConfig`. Never propose a change that alters the layout of an already-installed disk; report such a finding as an issue."
+    },
+    {
+      "id": "nixos-hardware",
+      "source": "nixos-hardware",
+      "why": "Per-model profiles for both laptops; they pull in services (throttled, thermald, fwupd defaults) this repo then overrides.",
+      "watch": { "nixos-hardware": ["dell/xps/13-9370", "dell/latitude/7280", "flake.nix"] },
+      "changelog": [{ "kind": "github-commits", "repo": "NixOS/nixos-hardware", "url": "https://github.com/NixOS/nixos-hardware" }],
+      "ours": ["flake.nix", "hosts/gti/default.nix", "hosts/transporter/default.nix", "modules/common/boot.nix", "modules/common/auto-update.nix"],
+      "look_for": "A profile renamed or removed (flake.nix names `dell-xps-13-9370` and `dell-latitude-7280`), a profile newly enabling a service that this repo sets or that cannot run in the smoke-test VM (the VM variant in modules/common/auto-update.nix disables throttled, thermald, fwupd, scx-loader)."
+    },
+    {
+      "id": "nix-index-database",
+      "source": "nix-index-database",
+      "why": "Provides comma (`, foo`).",
+      "watch": { "nix-index-database": ["nixos-module.nix", "comma-wrapper.nix"] },
+      "changelog": [{ "kind": "github-commits", "repo": "nix-community/nix-index-database", "url": "https://github.com/nix-community/nix-index-database" }],
+      "ours": ["modules/common/nix.nix", "flake.nix"],
+      "look_for": "`programs.nix-index-database.comma.enable` renamed or removed. The input moves every week because its database is regenerated; a rev change alone means nothing."
+    },
+    {
+      "id": "treefmt",
+      "source": "treefmt-nix",
+      "why": "`nix fmt -- --ci` is CI's first step; a formatter or linter that changes its output or rules turns every PR red.",
+      "version": [
+        { "path": "pkgs/by-name/ni/nixfmt/generated-package.nix" },
+        { "path": "pkgs/by-name/st/statix/package.nix" },
+        { "path": "pkgs/by-name/de/deadnix/package.nix" },
+        { "path": "pkgs/by-name/tr/treefmt/package.nix" }
+      ],
+      "watch": { "treefmt-nix": ["programs/nixfmt.nix", "programs/statix.nix", "programs/deadnix.nix", "module-options.nix"] },
+      "changelog": [
+        { "kind": "github-commits", "repo": "numtide/treefmt-nix", "url": "https://github.com/numtide/treefmt-nix" },
+        { "kind": "github-releases", "repo": "NixOS/nixfmt", "url": "https://github.com/NixOS/nixfmt/releases" }
+      ],
+      "ours": ["flake.nix", "statix.toml", ".claude/hooks/post-edit-check.sh"],
+      "look_for": "A nixfmt release that changes formatting output (would need a repo-wide reformat, which can only be done with Nix available: say so in an issue if it is not), new statix lints, `programs.<name>` option renames in treefmt-nix."
+    },
+    {
+      "id": "claude-desktop-linux",
+      "source": "claude-desktop-linux",
+      "why": "The Claude Desktop package. Its own hourly lane bumps it; listed so this lane knows to leave version bumps alone.",
+      "watch": { "claude-desktop-linux": ["flake.nix"] },
+      "changelog": [{ "kind": "github-commits", "repo": "heytcass/claude-desktop-linux-flake", "url": "https://github.com/heytcass/claude-desktop-linux-flake" }],
+      "ours": ["modules/apps/claude.nix", "home/claude-desktop.nix", "modules/common/desktop-update.nix"],
+      "look_for": "Only a renamed flake output or overlay attribute matters here. Never act on a version change."
+    },
+    {
+      "id": "mcp-nixos",
+      "source": "mcp-nixos",
+      "why": "The NixOS-options MCP server agents are told to query before writing option names.",
+      "watch": { "mcp-nixos": ["flake.nix", "RELEASE_NOTES.md"] },
+      "changelog": [{ "kind": "github-releases", "repo": "utensils/mcp-nixos", "url": "https://github.com/utensils/mcp-nixos/releases" }],
+      "ours": ["home/claude-code.nix", ".mcp.json", "flake.nix"],
+      "look_for": "Renamed flake package output or binary name, renamed MCP tools that CLAUDE.md or CAPABILITIES.md cite (docs findings are issues; this lane does not edit those files)."
+    }
+  ]
+}
