@@ -323,8 +323,17 @@ in
 
           if $deploy; then
             host=$(hostname)
+            # Booted into a specialisation (the rust-init entry names itself in
+            # /etc/specialisation, see rust-init.nix): switch that one. A plain
+            # switch from there is refused by its pre-switch fence.
+            spec_args=()
+            if [[ -r /etc/specialisation ]]; then
+              spec=$(</etc/specialisation)
+              spec_args=(--specialisation "$spec")
+              echo "claudeos-land: booted into the '$spec' entry, switching that specialisation"
+            fi
             # Scoped NOPASSWD rule (auto-update.nix) — no prompt to hang on.
-            if /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nixos-rebuild switch --flake "$CLAUDEOS_DIR#$host"; then
+            if /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nixos-rebuild switch --flake "$CLAUDEOS_DIR#$host" "''${spec_args[@]}"; then
               echo "claudeos-land: $host switched to $(cat /run/current-system/nixos-version)"
             else
               echo "claudeos-land: nixos-rebuild switch failed on $host — main has the change, this host does not. Fix forward from a worktree, or: sudo nixos-rebuild switch --rollback" >&2

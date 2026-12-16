@@ -60,11 +60,13 @@ for each of them first.
 3. To leave, reboot and pick the default entry. Nothing the experiment did
    to `/etc` is visible there.
 
-To apply a config change while booted into the experiment:
+To apply a config change while booted into the experiment, use `rebuild` or
+`claudeos-land` as usual. The entry names itself in `/etc/specialisation`;
+nh reads that file on its own and `claudeos-land` passes it on, so both switch
+the `rust-init` specialisation. By hand:
 `sudo nixos-rebuild switch --flake ~/.config/claudeos#gti --specialisation rust-init`.
-A plain `nixos-rebuild switch` (which is what `claudeos-land` ends in) is
-refused there, on purpose; see the fence. `nixos-rebuild boot` works from
-either side.
+A plain `nixos-rebuild switch` is refused there, on purpose; see the fence.
+`nixos-rebuild boot` works from either side.
 
 ### Why it needs a seed, a guard and a fence
 
