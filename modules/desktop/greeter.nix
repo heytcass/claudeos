@@ -47,8 +47,8 @@ let
   #   uwsm start -e -D Hyprland hyprland.desktop
   #
   # This list is the DEFAULT of `claude-os.greeter.sessions`. The option exists
-  # so a specialisation that swaps the desktop (modules/desktop/cosmic-trial.nix)
-  # can swap the session with it; hosts leave it alone.
+  # so a specialisation that swaps the desktop can swap the session with it;
+  # hosts leave it alone.
   defaultSessions = [
     {
       name = "Hyprland (UWSM)";
