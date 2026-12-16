@@ -278,14 +278,21 @@
         set -l rebuild_status $status
 
         if test $rebuild_status -eq 0
+          # Take the post number snapper actually assigned: pre+1 is wrong
+          # whenever a timeline snapshot lands during the build. (And fish
+          # never runs a bare (cmd) inside double quotes, so the old hint
+          # printed "(math N + 1)" literally.)
+          set -l post_root
           if test -n "$pre_root"
-            sudo snapper -c root create --type post --pre-number $pre_root --cleanup-algorithm number --description "post: $slug"
+            set post_root (sudo snapper -c root create --type post --pre-number $pre_root --cleanup-algorithm number --print-number --description "post: $slug")
           end
           if test -n "$pre_home"
             snapper -c home create --type post --pre-number $pre_home --cleanup-algorithm number --description "post: $slug"
           end
-          if test -n "$pre_root"
-            echo "Rebuild complete. Rollback: sudo snapper -c root undochange $pre_root..(math $pre_root + 1)"
+          if test -n "$pre_root" -a -n "$post_root"
+            echo "Rebuild complete. Rollback: sudo snapper -c root undochange $pre_root..$post_root"
+          else if test -n "$pre_root"
+            echo "Rebuild complete. Post-snapshot failed; roll back to root#$pre_root with: sudo snapper -c root undochange $pre_root..0"
           else
             echo "Rebuild complete. (No snapshots for rollback)"
           end
