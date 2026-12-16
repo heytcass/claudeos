@@ -25,9 +25,10 @@ _:
     powerOnBoot = false; # Don't enable Bluetooth by default (battery saving)
 
     settings = {
-      # Better audio quality for Bluetooth devices
+      # (`Enable = "Source,Sink,Media,Socket"` used to sit here. Current BlueZ
+      # has no such key, logs "Unknown key Enable" every boot and ignores it;
+      # those profiles are on by default.)
       General = {
-        Enable = "Source,Sink,Media,Socket";
         Experimental = true; # Enable experimental features for better codec support
       };
     };

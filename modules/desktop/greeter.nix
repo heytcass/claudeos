@@ -27,6 +27,9 @@ let
   cfg = config.claude-os.greeter;
   themeLib = import ../../lib/theme.nix;
 
+  # The account greetd runs the login screen as ("greeter").
+  greeterUser = config.services.greetd.settings.default_session.user;
+
   # The SAME generator the bar uses. This is the whole point: the login screen
   # reads the identical singleton, so it cannot drift from the session's theme.
   themeQml = import ../../lib/quickshell-theme.nix {
@@ -336,6 +339,40 @@ in
       "video"
       "input"
     ];
+
+    # The login screen is a login too: logind gives the greeter account a user
+    # manager, and a user manager starts every global user unit. Before this,
+    # every boot ran tom's ClaudeOS timers and path watchers (flake update,
+    # health check, Jasper, morning brief, ...) and the audio stack as
+    # `greeter`; the health check and a Jasper insight had actually fired
+    # there, and WirePlumber logged six errors a boot trying to keep state in
+    # the greeter's /var/empty home. The greeter needs none of it.
+    #
+    # Timers and paths are gated by type: a top-level `timer.d/` (`path.d/`)
+    # drop-in applies to every unit of that type, so a timer added later is
+    # covered without anyone remembering this. NixOS links directories under
+    # a systemd.packages entry's lib/systemd/user/ straight into
+    # /etc/systemd/user. Services stay ungated (the greeter's D-Bus session
+    # bus is one); audio is gated by name below.
+    systemd.packages =
+      map
+        (
+          type:
+          pkgs.writeTextDir "lib/systemd/user/${type}.d/10-claudeos-not-greeter.conf" ''
+            [Unit]
+            ConditionUser=!${greeterUser}
+          ''
+        )
+        [
+          "timer"
+          "path"
+        ];
+    systemd.user.sockets = lib.genAttrs [ "pipewire" "pipewire-pulse" ] (_: {
+      unitConfig.ConditionUser = "!${greeterUser}";
+    });
+    systemd.user.services = lib.genAttrs [ "pipewire" "pipewire-pulse" "wireplumber" ] (_: {
+      unitConfig.ConditionUser = "!${greeterUser}";
+    });
 
     # Fonts must be present for the SYSTEM, not just the user profile — the
     # greeter runs before any user session, so it cannot see per-user fontconfig.
