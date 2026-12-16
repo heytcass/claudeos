@@ -187,6 +187,12 @@ in
           mutable = true;
         };
 
+        # Name the running entry so a rebuild from inside it switches the
+        # rust-init specialisation instead of tripping the fence. nh reads
+        # /etc/specialisation on its own (its documented convention), so
+        # `rebuild` needs no flag; claudeos-land reads the same file.
+        environment.etc.specialisation.text = "rust-init";
+
         # Fail closed, by name, when the seed is not there. A failed assert on
         # a unit initrd-fs.target requires stops the initrd before switch-root;
         # the console shows this description. Recovery is the default entry.

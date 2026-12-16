@@ -89,7 +89,7 @@ These scripts run outside Claude Code — they're actions in the registry `lib/k
 
 ### rust-init trial (boot-menu specialisation)
 
-`claude-os.rustInit.enable` (gti) adds a boot entry running nixos-init with an overlay `/etc` instead of the bash and Perl activation path. A seed unit in the default system copies the non-generated `/etc` files across once; the entry's initrd refuses to boot without that seed, and a pre-switch check refuses to switch a running system between the two kinds of `/etc` (inside the entry: `nixos-rebuild switch --specialisation rust-init`). The two `/etc` trees diverge after the seed, so the default entry is a complete rollback. Audit, recovery and re-seed steps: `docs/RUST-INIT.md`. Proof: `nix build .#rust-foundation-test -L`.
+`claude-os.rustInit.enable` (gti) adds a boot entry running nixos-init with an overlay `/etc` instead of the bash and Perl activation path. A seed unit in the default system copies the non-generated `/etc` files across once; the entry's initrd refuses to boot without that seed, and a pre-switch check refuses to switch a running system between the two kinds of `/etc` (the entry names itself in `/etc/specialisation`, so `rebuild` and `claudeos-land` run from inside it switch `rust-init` rather than tripping the check). The two `/etc` trees diverge after the seed, so the default entry is a complete rollback. Audit, recovery and re-seed steps: `docs/RUST-INIT.md`. Proof: `nix build .#rust-foundation-test -L`.
 
 ### Impermanence (off on both hosts)
 
