@@ -407,8 +407,9 @@ These are aesthetic commitments that double as engineering bets:
   protect this property; it is *why NixOS* in one word.
 - **Bleeding-edge plumbing on purpose:** PipeWire, Wayland, systemd-boot,
   systemd-initrd, nftables, sched_ext schedulers, the oxidized userland
-  (sudo-rs, uutils, fish 4, the Rust CLI ring, userborn, ntpd-rs; nixos-init
-  with an overlay /etc as an opt-in boot entry, not the default). Trying new system tech is a
+  (sudo-rs, uutils, fish 4, the Rust CLI ring, userborn, ntpd-rs, nixos-init
+  with an overlay /etc: a boot-entry trial first, the default since
+  2026-12-16). Trying new system tech is a
   goal, not a risk to minimize — but *which* risk is set by the blast-radius
   rule, not by this bullet. Adopting the successor early and running the
   experiment both live on this list and are not the same bet.
