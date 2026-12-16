@@ -37,11 +37,6 @@
   # generation away, and greetd's agreety remains available on a VT).
   claude-os.greeter.enable = true;
 
-  # COSMIC trial (2026-12-06): one extra boot-menu entry, "NixOS (cosmic)";
-  # the default entry stays Hyprland. Guide: docs/COSMIC-TRIAL.md. Signature
-  # and 14-day window: docs/known-issues.md. Exit: delete this line.
-  claude-os.cosmicTrial.enable = true;
-
   # Follow Claude Desktop releases within the hour (modules/common/desktop-update.nix).
   # gti only: the lane ends in a switch, and the testbed should not be
   # switched unattended; it picks the bump up from main at its next rebuild.
