@@ -204,7 +204,10 @@ in
 
     (claudeLib.mkClaudeScriptBin {
       name = "claudeos-land";
-      runtimeInputs = [ pkgs.gh ];
+      runtimeInputs = [
+        pkgs.gh
+        pkgs.nix
+      ];
       text = ''
         # Usage: claudeos-land [--no-deploy] — run inside a session worktree
         # once its work is verified. Lands it end to end so the machine is
@@ -323,14 +326,19 @@ in
 
           if $deploy; then
             host=$(hostname)
-            # Booted into a specialisation (the rust-init entry names itself in
-            # /etc/specialisation, see rust-init.nix): switch that one. A plain
-            # switch from there is refused by its pre-switch fence.
+            # Booted into a specialisation that names itself in
+            # /etc/specialisation (nh's convention): switch that one, as long
+            # as main still has it. One main dropped (rust-init, promoted to
+            # the default system on 2026-12-16) is left: switch the default.
             spec_args=()
             if [[ -r /etc/specialisation ]]; then
               spec=$(</etc/specialisation)
-              spec_args=(--specialisation "$spec")
-              echo "claudeos-land: booted into the '$spec' entry, switching that specialisation"
+              if [[ "$(nix eval --json "$CLAUDEOS_DIR#nixosConfigurations.$host.config.specialisation" --apply "s: s ? \"$spec\"" 2>/dev/null)" == true ]]; then
+                spec_args=(--specialisation "$spec")
+                echo "claudeos-land: booted into the '$spec' entry, switching that specialisation"
+              else
+                echo "claudeos-land: booted into the '$spec' entry, which main no longer has; switching the default system"
+              fi
             fi
             # Scoped NOPASSWD rule (auto-update.nix) — no prompt to hang on.
             if /run/wrappers/bin/sudo -n /run/current-system/sw/bin/nixos-rebuild switch --flake "$CLAUDEOS_DIR#$host" "''${spec_args[@]}"; then

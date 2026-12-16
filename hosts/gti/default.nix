@@ -42,11 +42,6 @@
   # switched unattended; it picks the bump up from main at its next rebuild.
   claude-os.desktopUpdate.enable = true;
 
-  # The nixos-init experiment: one extra boot entry, "rust-init". The default
-  # entry is unaffected. Deleting this line is the whole exit
-  # (docs/RUST-INIT.md, modules/common/rust-init.nix).
-  claude-os.rustInit.enable = true;
-
   # Machine-specific overrides (Phase 5)
 
   # Lenovo ThinkSmart View flashing (tsv-fleet project, runbook at

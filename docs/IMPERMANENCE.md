@@ -6,6 +6,13 @@ document is the path to turning it on.
 
 Module: `modules/common/impermanence.nix`. Test: `tests/impermanence.nix`.
 
+**Blocked on the overlay `/etc` (2026-12-16).** Both hosts now boot by
+nixos-init with an overlay `/etc` whose state lives in `/.rw-etc` on the root
+subvolume, and the `/etc` paths in the persist lists below assume a classic
+`/etc`. An assertion in `modules/common/rust-init.nix` refuses the
+combination until `/.rw-etc` has a persistence decision
+(`docs/RUST-INIT.md`).
+
 ## What it is
 
 PHILOSOPHY.md's founding insight is that the whole system is one git
