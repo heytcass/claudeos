@@ -1,15 +1,14 @@
 // NetworkWidget.qml — drawn signal-strength bars (wifi) or a plug glyph
-// (ethernet), tinted by strength, polled from nmcli every 5s. The SSID/percent
+// (ethernet), tinted by strength. The SSID/percent
 // stay out of the strip — the bars say "connected + how strong" at a glance;
 // hover for the name. For wifi the lit-bar count and colour both track signal.
 //
-// Why nmcli and not `Quickshell.Networking` (which exists as of 0.3.0, unlike
-// when this file was first written): its `Network` type carries name/connected/
-// known/state and connect()/disconnect()/forget(), and `Networking.wifiEnabled`
-// is writable — but it exposes **no signal strength and no security flag**, and
-// those two drive the entire visual language here (bar count, tint, lock glyph)
-// plus the decision of whether to prompt for a passphrase. Revisit if upstream
-// adds them; the radio toggle and connect flow would port over cleanly.
+// What the strip shows comes from `Quickshell.Networking`, which follows
+// NetworkManager over D-Bus, so nothing runs while the popup is closed. It was
+// four nmcli calls every 5 s on every monitor until 2026-12-19; the service
+// gained signal strength and security by 0.3.2. The popup still scans, joins
+// and toggles the radio through nmcli: that only runs when you ask, and the
+// rfkill handling in setRadio is tied to modules/common/networking.nix.
 //
 // Click for the popup: tap the header to toggle the radio, tap a network to
 // join it (secured networks you have never joined reveal a passphrase field),
@@ -22,15 +21,39 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 
 Rectangle {
     id: root
     // Holds the right pill open while the popup is up (Bar.qml).
     readonly property bool popupOpen: popup.visible
-    property string conName: ""
-    property string conType: ""
-    property int signal: -1
-    property bool radioOn: true
+
+    // The connected network to show; wired wins when both are up. null = offline.
+    readonly property var link: root.activeLink()
+    function activeLink() {
+        let wifi = null;
+        const devs = Networking.devices.values;
+        for (let i = 0; i < devs.length; i++) {
+            const nets = devs[i].networks.values;
+            for (let j = 0; j < nets.length; j++) {
+                if (!nets[j].connected)
+                    continue;
+                if (devs[i].type === DeviceType.Wired)
+                    return nets[j];
+                wifi = wifi ?? nets[j];
+            }
+        }
+        return wifi;
+    }
+    readonly property string conType: !link ? "" : link.device.type === DeviceType.Wired ? "ethernet" : "wifi"
+    // A wired network's own name is just the interface; its saved profile has
+    // the readable one.
+    readonly property string conName: !link ? "" : conType === "ethernet" ? (link.nmSettings[0]?.id || link.name) : link.name
+    // 0 means the access point isn't known yet, not a dead link.
+    readonly property int signal: conType === "wifi" && link.signalStrength > 0 ? Math.round(link.signalStrength * 100) : -1
+    // NM's WirelessEnabled, the property `nmcli radio wifi` reads: an
+    // externally-set soft block shows up here as off too.
+    readonly property bool radioOn: Networking.wifiEnabled
 
     // Scan results: [{ ssid, signal, security, inUse }], strongest per SSID.
     property var networks: []
@@ -46,13 +69,15 @@ Rectangle {
     radius: Theme.radius
     color: "transparent"
 
-    readonly property bool online: conName !== ""
-    // NetworkManager's connectivity verdict: full | limited | portal | none |
-    // unknown. `unknown` (checking disabled, or not yet checked) is not news.
-    property string connectivity: "unknown"
+    readonly property bool online: link !== null
+    // NetworkManager's connectivity verdict. Reading it makes no network
+    // traffic of its own. Unknown (checking disabled, or not yet checked) is
+    // not news.
+    readonly property bool portal: Networking.connectivity === NetworkConnectivity.Portal
+    readonly property bool limited: Networking.connectivity === NetworkConnectivity.Limited
     // Associated, but the internet isn't through: a sign-in page wants you,
     // or the uplink is limited. The right pill surfaces the widget for this.
-    readonly property bool captive: online && (connectivity === "portal" || connectivity === "limited")
+    readonly property bool captive: online && (portal || limited)
     // Strength → semantic colour; a captive link reads warn whatever the bars.
     readonly property color strength: captive ? Theme.warn : signal >= 70 ? Theme.good : (signal >= 40 ? Theme.warn : Theme.urgent)
 
@@ -76,13 +101,6 @@ Rectangle {
         }
         out.push(cur);
         return out;
-    }
-
-    function refreshAll() {
-        conProc.running = true;
-        sigProc.running = true;
-        radioProc.running = true;
-        savedProc.running = true;
     }
 
     // force = ask the card for a fresh sweep rather than NM's cache.
@@ -191,7 +209,7 @@ Rectangle {
             if (popup.visible) {
                 root.status = "";
                 root.pendingSsid = "";
-                root.refreshAll();
+                savedProc.running = true;
                 root.scan(true);
             }
         }
@@ -220,7 +238,7 @@ Rectangle {
                 color: Theme.text
                 font.family: Theme.fontSans
                 font.pixelSize: 12
-                text: !root.online ? (root.radioOn ? "offline — tap to pick a network" : "wifi off — tap to turn on") : (root.conType === "wifi" && root.signal >= 0 ? root.conName + "  ·  " + root.signal + "%" : root.conName) + (root.connectivity === "portal" ? "  ·  sign-in needed" : root.connectivity === "limited" ? "  ·  no internet" : "")
+                text: !root.online ? (root.radioOn ? "offline — tap to pick a network" : "wifi off — tap to turn on") : (root.conType === "wifi" && root.signal >= 0 ? root.conName + "  ·  " + root.signal + "%" : root.conName) + (root.portal ? "  ·  sign-in needed" : root.limited ? "  ·  no internet" : "")
             }
         }
     }
@@ -424,62 +442,8 @@ Rectangle {
         }
     }
 
-    // Active connection name + type.
-    Process {
-        id: conProc
-        command: ["sh", "-c", "nmcli -t -f NAME,TYPE connection show --active | head -n1"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const line = this.text.trim();
-                if (line === "") {
-                    root.conName = "";
-                    root.conType = "";
-                    return;
-                }
-                const parts = root.parseFields(line);
-                root.conName = parts[0] ?? "";
-                root.conType = (parts[1] ?? "").includes("ethernet") ? "ethernet" : "wifi";
-            }
-        }
-    }
-
-    // Wifi signal strength of the active AP.
-    Process {
-        id: sigProc
-        command: ["sh", "-c", "nmcli -t -f ACTIVE,SIGNAL dev wifi | grep '^yes' | head -n1 | cut -d: -f2"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const s = this.text.trim();
-                root.signal = s === "" ? -1 : parseInt(s);
-            }
-        }
-    }
-
-    // Connectivity: reads NM's last verdict, no network traffic of its own
-    // (`networking connectivity check` would force a probe; this doesn't).
-    Process {
-        id: connectivityProc
-        command: ["nmcli", "-t", "networking", "connectivity"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: root.connectivity = this.text.trim() || "unknown"
-        }
-    }
-
-    // Radio state. `nmcli radio wifi` reports NM's view ANDed with rfkill, so
-    // an externally-set soft block shows up here as "disabled" too.
-    Process {
-        id: radioProc
-        command: ["nmcli", "radio", "wifi"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: root.radioOn = this.text.trim() === "enabled"
-        }
-    }
-
     // Saved profiles → which SSIDs can join without a passphrase prompt.
+    // Re-read each time the popup opens.
     Process {
         id: savedProc
         command: ["sh", "-c", "nmcli -t -f NAME,TYPE connection show | grep ':802-11-wireless$' | sed 's/:802-11-wireless$//'"]
@@ -536,7 +500,6 @@ Rectangle {
             if (exitCode === 0) {
                 root.status = "";
                 popup.visible = false;
-                root.refreshAll();
             } else {
                 const lines = connErr.text.trim().split("\n");
                 root.status = lines[lines.length - 1] || "connection failed";
@@ -544,28 +507,18 @@ Rectangle {
         }
     }
 
-    // Radio toggles take a beat to settle; re-read then rescan.
+    // Radio toggles take a beat to settle before a scan finds anything.
     Timer {
         id: radioTick
         interval: 800
-        onTriggered: {
-            root.refreshAll();
-            root.scan(true);
-        }
+        onTriggered: root.scan(true)
     }
 
+    // Keep the list current only while the user is actually looking at it.
     Timer {
         interval: 5000
-        running: true
+        running: popup.visible
         repeat: true
-        onTriggered: {
-            conProc.running = true;
-            sigProc.running = true;
-            radioProc.running = true;
-            connectivityProc.running = true;
-            // Only sweep while the user is actually looking at the list.
-            if (popup.visible)
-                root.scan(false);
-        }
+        onTriggered: root.scan(false)
     }
 }

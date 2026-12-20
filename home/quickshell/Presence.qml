@@ -2,12 +2,12 @@ pragma Singleton
 // Presence.qml — the agent-activity model behind two bar surfaces:
 //   · live    → lanes working right now (the $$.json sidecars in
 //               claudeos-agent.d, written by claudeos_agent_begin — same dir
-//               Agent.qml polls, but the structured file). The island reads
+//               Agent.qml reads, but the structured file). The island reads
 //               laneCount for its "N lanes" phrase.
 //   · waiting → agent-authored PRs awaiting your review (gh pr list), which the
 //               ProposalsWidget glyph counts and ReviewPanel lists.
-// No model calls anywhere — pure file/gh polling (agent.d every 2.5s, gh every
-// 10 min). The presence-done.jsonl ledger claudeos_agent_done writes is no
+// No model calls anywhere: agent.d is watched (DirWatch), gh is polled every
+// 10 min. The presence-done.jsonl ledger claudeos_agent_done writes is no
 // longer read here; it survives as an insight-history/debugging file.
 import QtQuick
 import Quickshell
@@ -68,18 +68,15 @@ Singleton {
                 try {
                     root._lb.push(JSON.parse(line.slice(1)));
                 } catch (e) {
-                // a half-written sidecar mid-write — skip it; the next 2.5s
-                // poll picks up the settled file.
+                // a half-written sidecar mid-write — skip it; the next read
+                // picks up the settled file.
                 }
             }
         }
     }
-    Timer {
-        interval: 2500
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: probe.running = true
+    DirWatch {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/claudeos-agent.d"
+        reader: probe
     }
 
     // --- waiting: agent-authored PRs -----------------------------------------
