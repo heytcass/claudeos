@@ -8,9 +8,14 @@ pragma Singleton
 // ignored (a killed -9 writer can't pulse forever). The legacy single marker
 // file $XDG_RUNTIME_DIR/claudeos-agent still works for quick manual use, and
 // rebuilds are detected by process as a fallback so plain `nixos-rebuild`/`nh`
-// runs pulse too. Polled cheaply.
+// runs pulse too.
 //
-// Matched by process name (pgrep -x, full-comm regex), not cmdline (-f): -f
+// Markers are event-driven (DirWatch). A process starting has no such event,
+// so the rebuild check is what sets the 5 s backup tick, and it reads
+// /proc/*/comm with one grep. It was four pgreps every 2.5 s, which with the
+// rest of the old probe cost about 14% of a core all day (2026-12-19).
+//
+// Matched by process name (the full comm), not cmdline: a cmdline match
 // would also fire on any shell command that merely mentions "nixos-rebuild"
 // (e.g. a monitoring loop — or this probe itself), pinning the pulse on.
 // NB: comm is kernel-truncated to 15 chars, and nixos-rebuild-ng's wrapper
@@ -35,38 +40,74 @@ Singleton {
     property var agents: []
     property var pending: []
 
-    // Every poll prints a "#<id>" line per live agent, then exactly one
-    // "@<phrase>" line ("@" alone = idle), which also closes the id list: the
-    // sentinel keeps the idle case parseable (SplitParser may drop bare empty
-    // lines) and marker content can never be mistaken for no-output.
+    // One read prints, then QML picks (commit):
+    //   #<mtime>\t<name>\t<phrase>   per live marker file
+    //   =<phrase>                    the legacy single marker
+    //   %                            a rebuild is running
+    //   @                            end of read; commits the batch
+    // The .json sidecars are Presence.qml's and are skipped here. They are
+    // written just after the plain marker, so including them made the newest
+    // "phrase" a line of raw JSON until the lane's first Claude call.
     Process {
         id: probe
         command: [
             "sh",
             "-c",
-            "find \"$XDG_RUNTIME_DIR/claudeos-agent.d\" -maxdepth 1 -type f ! -name '*.json' -mmin -60 -printf '#%f\\n' 2>/dev/null; [ -e \"$XDG_RUNTIME_DIR/claudeos-agent\" ] && echo '#marker'; if pgrep -x nh >/dev/null 2>&1 || pgrep -x '[.]?nixos-rebuild.*' >/dev/null 2>&1; then echo '#rebuild'; fi; f=$(find \"$XDG_RUNTIME_DIR/claudeos-agent.d\" -maxdepth 1 -type f -mmin -60 -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-); if [ -n \"$f\" ]; then a=$(head -n1 \"$f\" 2>/dev/null); echo \"@${a:-working}\"; elif [ -e \"$XDG_RUNTIME_DIR/claudeos-agent\" ]; then a=$(head -n1 \"$XDG_RUNTIME_DIR/claudeos-agent\" 2>/dev/null); echo \"@${a:-working}\"; elif pgrep -x nh >/dev/null 2>&1 || pgrep -x '[.]?nixos-rebuild.*' >/dev/null 2>&1; then echo '@rebuilding'; else echo '@'; fi"
+            `
+            d="$XDG_RUNTIME_DIR/claudeos-agent.d"
+            m="$XDG_RUNTIME_DIR/claudeos-agent"
+            [ -d "$d" ] && find "$d" -maxdepth 1 -type f ! -name '*.json' -mmin -60 -printf '#%T@\\t%f\\t' -exec sh -c 'IFS= read -r a < "$1"; printf "%s\\n" "$a"' _ {} \\; 2>/dev/null
+            [ -e "$m" ] && { IFS= read -r a < "$m"; printf '=%s\\n' "$a"; }
+            grep -qsxE 'nh|[.]?nixos-rebuild.*' /proc/[0-9]*/comm && echo '%'
+            echo '@'
+            `
         ]
         stdout: SplitParser {
             onRead: line => {
                 const t = line.trim();
-                if (t.startsWith("#")) {
-                    root.pending.push(t.slice(1));
-                } else if (t.startsWith("@")) {
-                    root.activity = t.slice(1);
-                    const ids = root.pending.sort();
-                    root.pending = [];
-                    if (ids.join("\n") !== root.agents.join("\n"))
-                        root.agents = ids;
-                }
+                if (t === "@")
+                    root.commit();
+                else if (t !== "")
+                    root.pending.push(t);
             }
         }
     }
 
-    Timer {
-        interval: 2500
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: probe.running = true
+    function commit() {
+        const lines = root.pending;
+        root.pending = [];
+        const ids = [];
+        let newest = -1;
+        let phrase = "";
+        let legacy = "";
+        let rebuild = false;
+        for (let i = 0; i < lines.length; i++) {
+            const kind = lines[i].charAt(0);
+            const rest = lines[i].slice(1);
+            if (kind === "#") {
+                const f = rest.split("\t");
+                ids.push(f[1]);
+                if (Number(f[0]) > newest) {
+                    newest = Number(f[0]);
+                    phrase = f.slice(2).join(" ") || "working";
+                }
+            } else if (kind === "=") {
+                ids.push("marker");
+                legacy = rest || "working";
+            } else if (kind === "%") {
+                ids.push("rebuild");
+                rebuild = true;
+            }
+        }
+        root.activity = phrase || legacy || (rebuild ? "rebuilding" : "");
+        ids.sort();
+        if (ids.join("\n") !== root.agents.join("\n"))
+            root.agents = ids;
+    }
+
+    DirWatch {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/claudeos-agent.d"
+        reader: probe
+        backup: 5000
     }
 }

@@ -1,18 +1,15 @@
+pragma Singleton
 // Cards.qml — the live model of generated surfaces (Phase 4). Cards are
 // schema-validated DATA files under $XDG_RUNTIME_DIR/claudeos-cards.d/, one
 // <id>.json per card, written by claudeos_card (lib/claude-script.nix).
 //
-// We POLL the dir (Process + Timer), exactly like Presence.qml polls agent.d —
-// NOT FileView. The plan's first choice was a FileView watch, but Quickshell
-// 0.3's FileView.watchChanges did not reliably pick up the writer's atomic
-// rename (the new content lands on a fresh inode the file-watch never sees), so
-// a card written to a running bar never appeared. Polling is the proven idiom
-// here and cards change rarely, so a slow 3s cadence is negligible.
+// The DIRECTORY is watched (DirWatch), not the files: the writer installs by
+// atomic rename, so each card lands on a fresh inode. Early 0.3 missed those
+// renames and this was a 3 s poll until 2026-12-19; 0.3.2 reports them.
 //
 // Deterministic all the way: the writer already validated the JSON against the
 // schema, so QML only parses + renders known-good data. Defensive anyway — any
 // parse hiccup drops that one card, never breaks the bar.
-pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -31,7 +28,7 @@ Singleton {
         surfaceOpen = !surfaceOpen;
     }
 
-    // --- poll: one probe prints "I<id>" then the card's one-line json per file,
+    // --- one read prints "I<id>" then the card's one-line json per file,
     // then a bare "END"; we accumulate and commit on END (so an empty dir clears
     // to []). jq isn't assumed on the shell PATH — the shell only cats, QML parses.
     property var _buf: []
@@ -58,22 +55,19 @@ Singleton {
                             id: root._pending
                         }, o));
                 } catch (e)
-                // a half-written file mid-install — skip; the next poll settles it.
+                // a half-written file mid-install — skip; the next read settles it.
                 {}
                 root._pending = "";
             }
         }
     }
-    Timer {
-        interval: 3000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: probe.running = true
+    DirWatch {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/claudeos-cards.d"
+        reader: probe
     }
 
-    // Dismiss one card by id: the claudeos-card CLI removes its file; the next
-    // poll drops it (and the surface auto-closes when the last card is gone).
+    // Dismiss one card by id: the claudeos-card CLI removes its file; the watch
+    // drops it (and the surface auto-closes when the last card is gone).
     Process {
         id: rm
     }
@@ -82,7 +76,7 @@ Singleton {
             return;
         rm.command = ["claudeos-card", "rm", "" + id];
         rm.running = true;
-        // optimistic: drop it locally so the surface updates now, not next poll
+        // optimistic: drop it locally so the surface updates now, not next read
         root.cards = root.cards.filter(c => c.id !== id);
     }
 }
