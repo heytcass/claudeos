@@ -8,6 +8,7 @@
 import type { Register } from 'claude-code'
 
 import { compositor } from '../tools/compositor'
+import { contextTools } from '../tools/context'
 import { diagnostics } from '../tools/diagnostics'
 import type { Tool } from '../tools/lib'
 import { pointing } from '../tools/pointing'
@@ -16,7 +17,7 @@ const PLUGIN = 'claudeos'
 
 // Every tool the plugin offers. A new tool set (context, window control, ...)
 // is one more import above and one more spread here.
-const tools: readonly Tool[] = [...diagnostics, ...compositor, ...pointing]
+const tools: readonly Tool[] = [...diagnostics, ...compositor, ...pointing, ...contextTools]
 
 const fullName = (tool: Tool): `mcp__${string}__${string}` => `mcp__${PLUGIN}__${tool.name}`
 

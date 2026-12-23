@@ -788,6 +788,7 @@ let
         cat >&2 <<'EOF'
       usage: recall "<words>" [--since 7d] [--source files|web|shell] [--limit N] [--json] [--no-semantic]
              recall --status
+             recall --recent [--since 2h] [--source files|web|shell] [--limit N]
              recall --forget <path-or-url-glob>
              recall --purge
       Searches the local index of files, web pages and shell commands you touched.
@@ -814,6 +815,7 @@ let
           --json) json=1 ;;
           --no-semantic) semantic=0 ;;
           --status) mode=status ;;
+          --recent) mode=recent ;;
           --purge) mode=purge ;;
           --forget) mode=forget; forget="''${2:-}"; [[ -n "$forget" ]] || usage; shift ;;
           --card) mode=card ;;
@@ -927,6 +929,25 @@ let
           recall_gc
           recall_scrub
           echo "recall: forgot $n items matching $forget, and the indexer will not take them back."
+          exit 0
+          ;;
+        recent)
+          # What was touched lately, newest first, with no search words: the
+          # plugin's context tool reads this (plugin/tools/context.ts). Same
+          # index, so the indexer's exclusions, secret patterns and forgotten
+          # paths already apply. One line per item: epoch, source, uri.
+          rsince="''${since:-2h}"
+          [[ "$rsince" =~ ^([0-9]+)([hdw])$ ]] || usage
+          case "''${BASH_REMATCH[2]}" in
+            h) runit=3600 ;;
+            d) runit=86400 ;;
+            w) runit=604800 ;;
+          esac
+          rfrom=$(($(date +%s) - BASH_REMATCH[1] * runit))
+          rwhere="ts >= $rfrom"
+          [[ -n "$source" ]] && rwhere+=" AND source = $(q "$source")"
+          sq -separator $'\t' "SELECT ts, source, replace(replace(uri, char(10), ' '), char(9), ' ')
+              FROM docs WHERE $rwhere ORDER BY ts DESC LIMIT $limit;"
           exit 0
           ;;
       esac

@@ -264,6 +264,12 @@ keeps half-finished things from dying. Hence:
    for secrets, and the owner can inspect, forget or purge it at any time
    (local recall, `modules/apps/recall.nix`). Content that leaves the
    machine is still surveillance.
+   *On request, 2026-12-23 (owner decision):* a session may ask for window
+   titles, recently touched file paths and recent shell commands through
+   the plugin's `context` tool, so "this" resolves without an explanation.
+   Nothing is sent as a session opens, web history is not offered, and the
+   files and commands pass recall's exclusions first. The line that holds:
+   the owner's own reference pulls context in; the system never pushes it.
 6. **The system evolves from evidence, not from ideas** (2026-12). Beyond
    healing what breaks, the OS proposes changes to itself from what it
    measured: packages nothing executed in 90 days, tools run through comma
