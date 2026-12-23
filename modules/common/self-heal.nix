@@ -153,9 +153,6 @@ in
 
     units = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      # The Jasper lane (claudeos-jasper) is deliberately NOT here: it's a
-      # oneshot that can fail on a transient curl/gcalcli hiccup, which is not
-      # config-rooted and must not spawn a heal PR.
       default = [
         "claudeos-auto-update"
         "claudeos-journal-diary"

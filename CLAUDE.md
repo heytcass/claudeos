@@ -36,7 +36,7 @@ lib/mkSystem.nix       # Host builder — wires common modules + home-manager
 hosts/<hostname>/      # Per-host: default.nix (overrides) + hardware-configuration.nix
 modules/common/        # Shared NixOS config: boot, networking, nix, users, locale, disko
 modules/desktop/       # Hyprland + greetd, audio, fonts, Stylix theme
-modules/apps/          # System packages: terminals, claude, jasper
+modules/apps/          # System packages: terminals, claude, recall
 home/                  # home-manager modules: shell, git, ghostty, vscode, hyprland, quickshell/
 lib/                   # Helpers: mkSystem, hideDesktopEntries, theme utilities
 assets/                # Static files (wallpapers, etc.)

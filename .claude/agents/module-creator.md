@@ -55,7 +55,7 @@ Examples: gnome, audio, fonts
 
 ### apps/
 Namespace: `programs` or `environment`
-Examples: terminals, claude, jasper
+Examples: terminals, claude, recall
 
 ## Integration Steps
 

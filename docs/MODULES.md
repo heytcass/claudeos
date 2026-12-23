@@ -183,7 +183,7 @@ Declarative secrets via sops-nix.
 
 - **Sops file:** `secrets/secrets.yaml`
 - **Decryption:** the host's SSH ed25519 key converted to age (sops-nix default `sshKeyPaths`) -- available during early boot, no user-home key file needed
-- **Managed secrets** (all owner `tom`, mode `0400`): `jasper_anthropic_api_key`, `jasper_google_client_id`, `jasper_google_client_secret`, `jasper_google_weather_api_key`, `jasper_google_routes_api_key`, `jasper_home_address`
+- **Managed secrets** (all owner `tom`, mode `0400`): `jasper_google_client_id`, `jasper_google_client_secret` (the morning desk calendar OAuth app; the Jasper lane itself was retired 2026-12-23), `unifi_api_key`, `github_automation_token`
 - `atuin_key` exists in `secrets.yaml` but is intentionally **not declared** -- atuin is local-only by decision (`home/shell/cli-tools.nix`)
 
 See `docs/SECRETS.md` for editing/rotation workflow.
@@ -307,7 +307,7 @@ Stylix theming, Qt, and XDG portals. References `lib/theme.nix` for font names.
 
 ## modules/apps/ -- Applications
 
-User-facing applications. Imported via `modules/apps/default.nix` which pulls in: `terminals.nix`, `claude.nix`, `jasper.nix`, `mcp-system-health`, `claude-monitor`, `morning-desk.nix`. Default-enables `claude-os.claude`, `claude-os.jasper`, `claude-os.monitor` (+ `dailyBrief` + `journalDiary`), and `claude-os.morningDesk`.
+User-facing applications. Imported via `modules/apps/default.nix` which pulls in: `terminals.nix`, `claude.nix`, `mcp-system-health`, `claude-monitor`, `morning-desk.nix`. Default-enables `claude-os.claude`, `claude-os.monitor` (+ `dailyBrief` + `journalDiary`), and `claude-os.morningDesk`.
 
 **Direct installs** (in `default.nix`): `google-chrome`, `obsidian`
 
@@ -336,18 +336,6 @@ Claude Code CLI and Claude Desktop.
 **Claude Code CLI auto-installer:** systemd user service `claude-code-installer` that runs on first login if `~/.local/bin/claude` does not exist. Executes `curl -fsSL https://claude.ai/install.sh | bash`.
 
 **Claude Desktop:** Installed via home-manager using the `claude-desktop-linux` flake input (follows main nixpkgs again). The flake repackages Anthropic's official Linux deb and wraps it with Wayland flags. The package is defined once in `lib/claude-desktop.nix`, shared by this module and the supervised service in `home/claude-desktop.nix`, and overridden there with `commandLineArgs = "--password-store=gnome-libsecret"`: Chromium picks its secret store from `XDG_CURRENT_DESKTOP`, doesn't recognize `Hyprland`, and would otherwise use an unencrypted store despite gnome-keyring running.
-
-### modules/apps/jasper.nix
-
-Jasper, the personal-companion **lane** (`claude-os.jasper`, enabled by default). Formerly a standalone Rust daemon; now a ClaudeOS lane per `docs/PHILOSOPHY.md` "On Jasper specifically" — take the thinking, not the daemon. Built on `lib/claude-script.nix`, modeled on `morning-desk.nix`.
-
-- **Poll (every 30 min during waking hours, configurable `schedule`):** a `oneshot` user service runs dumb collectors — weather (wttr.in) and calendar (gcalcli, if connected) — then a bash **significance gate** decides whether anything changed (hash of the day's stable weather + labelled agenda) or a morning/midday/evening heartbeat is due.
-- **One call, one insight:** only when the gate fires does a single `claude -p` **sonnet** call (riding the Claude subscription — **no dedicated API key**) synthesize ONE warm, ownership-aware sentence ("Alex has soccer," never "you have soccer"). Written to `~/.cache/claudeos-monitor/jasper-insight.txt` (the monitor-cache file contract).
-- **Face:** the `home/quickshell/Jasper.qml` singleton reads that file; the mood emoji joins the clock in the center island (`Island.qml`), the sentence rides at the top of the calendar popup (`CalendarPopup.qml`) — one tap, one dropdown — and when a fresh insight lands while the bar is up, the sentence peeks through the island once like a notification. One thing, never a feed. Interactive Claude sessions no longer take the face over (2026-11-08): they show as a "✳ N" busy count beside the clock (`Sessions.qml`, from `~/.claude/sessions/*.json`), list by app title in the popup, and only a session busy for more than 90 s is promoted to the face with its title. Headless lanes keep the agent face with their curated phrase (`Agent.qml`).
-- **Never touches `graphical-session.target`** — a plain `timers.target` oneshot, so the retired daemon's greeter-killing boot loop cannot recur.
-- **Calendar bootstrap (one-time, interactive):** `gcalcli init` with the Google OAuth client from sops (`jasper_google_client_id`/`secret`); until then it runs weather-only and never invents events.
-
-**Dependency:** `modules/common/secrets.nix` (Jasper's Google/home-address sops secrets). The `jasper_anthropic_api_key` secret is no longer consumed by this module.
 
 ### modules/apps/mcp-system-health/
 
@@ -583,13 +571,13 @@ flake.nix
   +-- lib/mkSystem.nix          (builds each host)
   |     +-- modules/common/     (foundation for all hosts)
   |     +-- modules/desktop/    (Hyprland, audio, fonts, Stylix)
-  |     +-- modules/apps/       (applications, Claude, Jasper, monitor, morning desk)
+  |     +-- modules/apps/       (applications, Claude, monitor, morning desk)
   |     +-- home/               (home-manager user config)
   +-- hosts/<hostname>/         (per-host hardware + overrides)
 ```
 
 Notable dependency chains:
-- `modules/apps/jasper.nix` reads secrets from `modules/common/secrets.nix` (sops)
+- `modules/apps/morning-desk.nix` reads the calendar OAuth secrets from `modules/common/secrets.nix` (sops)
 - `modules/apps/claude.nix` uses `inputs.claude-desktop-linux`
 - `home/hyprland.nix` binds the Claude desktop scripts defined in `modules/common/system.nix` (keybindings from `lib/keybindings.nix`)
 - `home/shell/fish.nix` relies on tools configured in `home/shell/cli-tools.nix` (eza, bat, batman, zoxide) and on `nh` (`modules/common/nix.nix`), snapper (`modules/common/snapshots.nix`), and `generation-label` (`modules/common/generation-label.nix`) in the `rebuild` function

@@ -365,7 +365,7 @@ let
       return 1
     }
 
-    # Shared personal-world collectors (morning desk, jasper lane) — one
+    # Shared personal-world collectors (morning desk) — one
     # implementation of the wttr.in fetch and the gcalcli guard; consumers jq
     # their own shape out of the raw JSON.
 

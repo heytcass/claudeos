@@ -7,7 +7,7 @@
 # still hand-mirrors definitions elsewhere — keep in sync when changing:
 #   terminal commands   → home/shell/fish.nix (functions)
 #   Claude Code skills/MCP → home/claude-code.nix, .claude/
-#   background services → modules/apps/claude-monitor, modules/apps/jasper.nix
+#   background services → modules/apps/claude-monitor
 { lib, ... }:
 
 let
@@ -119,8 +119,6 @@ in
         set_color $desc; echo "Checks every 15 min — notifies if something breaks"
         set_color $key; printf "    %-22s " "Daily brief"
         set_color $desc; echo "System summary at 9 AM, shown in first terminal"
-        set_color $key; printf "    %-22s " "Jasper"
-        set_color $desc; echo "Personal companion lane — in progress (bar face pending)"
         set_color normal
         echo ""
   '';

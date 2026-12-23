@@ -133,7 +133,7 @@ lib/mkSystem.nix       # host builder: common modules + home-manager
 hosts/<hostname>/      # per-host overrides + hardware config
 modules/common/        # boot, networking, nix, users, secrets (sops-nix), self-heal, auto-update
 modules/desktop/       # Hyprland + greetd, audio, fonts, Stylix theme
-modules/apps/          # terminals, claude, jasper, morning desk
+modules/apps/          # terminals, claude, morning desk
 home/                  # home-manager: fish, git, ghostty, hyprland, quickshell bar
 .claude/               # the constitution: hooks, agents, skills (repo-tracked)
 .github/workflows/     # CI + the rung-2 merge gate (protected from agent edits)
