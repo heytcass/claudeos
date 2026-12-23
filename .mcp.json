@@ -4,17 +4,26 @@
       "command": "mcp-nixos",
       "args": []
     },
-    "system-health": {
-      "command": "mcp-system-health",
-      "args": []
-    },
     "context7": {
       "command": "nix",
-      "args": ["shell", "nixpkgs#nodejs_22", "-c", "npx", "-y", "@upstash/context7-mcp@latest"]
+      "args": [
+        "shell",
+        "nixpkgs#nodejs_22",
+        "-c",
+        "npx",
+        "-y",
+        "@upstash/context7-mcp@latest"
+      ]
     },
     "unifi": {
       "command": "nix",
-      "args": ["shell", "nixpkgs#uv", "-c", "uvx", "unifi-mcp-server"],
+      "args": [
+        "shell",
+        "nixpkgs#uv",
+        "-c",
+        "uvx",
+        "unifi-mcp-server"
+      ],
       "env": {
         "UNIFI_API_KEY": "${UNIFI_API_KEY}",
         "UNIFI_API_TYPE": "local",

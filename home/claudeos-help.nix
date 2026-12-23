@@ -105,7 +105,7 @@ in
         set_color $desc; echo "Scaffold a new module, wire it in, validate"
         set_color $key; printf "    %-22s " "MCP: nixos"
         set_color $desc; echo "Search NixOS options and packages"
-        set_color $key; printf "    %-22s " "MCP: system-health"
+        set_color $key; printf "    %-22s " "Plugin: claudeos"
         set_color $desc; echo "Check disk, services, journal, memory, snapshots"
         set_color normal
         echo ""

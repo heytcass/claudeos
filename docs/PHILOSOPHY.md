@@ -99,7 +99,8 @@ generation can also *keep* them working.
 
 - **Ring 1 (declarative):** boot, hardware, services, shell, theming,
   security posture — Nix owns it, the repo is truth.
-- **Ring 2 (mutable):** VSCode extensions (Marketplace-managed), Claude Code
+- **Ring 2 (mutable):** the claudeos plugin (our own Claude-facing code, see
+  below), VSCode extensions (Marketplace-managed), Claude Code
   settings and MCP configs (seeded once by Nix, then owned by the live
   tools), the Claude binaries themselves (self-updating by design).
 
@@ -109,6 +110,38 @@ a rebuild. Never declare ring-2 state in Nix "for completeness" — that
 instinct is how the March failure started. The same pattern applies at every
 scale (e.g. coreutils: Rust uutils on the interactive PATH, GNU for system
 scripts).
+
+### The rule applies to our own code (2026-12-23)
+
+For its first year ClaudeOS broke this rule with its own Claude integration:
+every tool Claude could call on the OS was a Nix-built script, so changing one
+tool description meant a Nix edit, a rebuild and a landing. That is ring-2
+code held in ring 1, the same mistake as declaring someone else's fast-moving
+config in Nix, made with our own.
+
+The split, decided when sixty days of usage data showed the bespoke OS-level
+Claude surfaces (keys, summon rows, scripts) nearly unused while the Claude
+app itself dominated: **the app is the shell and the OS is its body.** OS
+capabilities reach Claude as tools inside app sessions, not as separate keys
+and scripts.
+
+- **Nix keeps the body:** boot, hardware, compositor, snapshots, updaters,
+  and the commands that touch them. Slow-changing, reproducible, rebuilt.
+- **The claudeos plugin (`plugin/`) holds the integration:** the tools Claude
+  calls, and next the session hooks, skills and panels. Fast-changing, read
+  in place from the checkout, live in the next session with no rebuild.
+- **The seam is one link and the PATH.** Nix links the plugin folder into
+  the place Claude Code loads plugins from and installs the commands the
+  tools call. Nothing else crosses.
+
+The plugin is still in the repo and still lands through a PR, so the founding
+insight holds: the system is one git repo and can maintain itself. What
+changed is only that a change to the conversation between Claude and the OS
+no longer has to pass through a system rebuild.
+
+The test for where new code goes: *does Claude call it, or does the machine
+boot with it?* If Claude calls it, it is plugin code. If the machine needs it
+to boot, log in or stay healthy with no Claude running, it is Nix.
 
 ## The blast-radius rule
 

@@ -184,10 +184,11 @@
       '';
 
       # Natural-language system diagnostics: `why "is my fan loud"` → an
-      # agent investigates the RUNNING machine (system-health MCP, journals,
+      # agent investigates the RUNNING machine (claudeos plugin tools, journals,
       # units) and answers with the evidence it found. Same diagnostic tool
       # set the interactive handoffs use (CLAUDEOS_DIAG_TOOLS in
-      # lib/claude-script.nix). Runs from the repo so the MCP servers load.
+      # lib/claude-script.nix). The tools come from the claudeos plugin, which
+      # loads in every session; the pushd is only for the repo's own context.
       why = ''
         if test (count $argv) -eq 0
           echo 'Usage: why "is my fan loud right now"'
@@ -196,7 +197,7 @@
         pushd ~/.config/claudeos
         claude -p "You are ClaudeOS's system diagnostician on host $(hostname). The owner asks: why $argv
 
-        Investigate the RUNNING system with your tools (system-health MCP tools, journalctl, systemctl, /proc). Find the actual cause and cite the evidence — unit names, numbers, timestamps. If nothing is wrong, say so plainly instead of inventing a problem. Be concise: a few sentences of diagnosis, then ONE recommended action if any." --model sonnet --allowedTools "Bash,Read,Grep,Glob,mcp__system-health__*" 2>/dev/null
+        Investigate the RUNNING system with your tools (the claudeos plugin's mcp__claudeos__* tools, journalctl, systemctl, /proc). Find the actual cause and cite the evidence — unit names, numbers, timestamps. If nothing is wrong, say so plainly instead of inventing a problem. Be concise: a few sentences of diagnosis, then ONE recommended action if any." --model sonnet --allowedTools "Bash,Read,Grep,Glob,mcp__claudeos__*" 2>/dev/null
         popd
       '';
 

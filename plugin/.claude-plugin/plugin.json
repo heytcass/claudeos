@@ -1,0 +1,6 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "claudeos",
+  "version": "0.1.0",
+  "description": "The operating system's side of Claude: tools that let any session inspect and act on this ClaudeOS machine."
+}

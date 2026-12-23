@@ -133,7 +133,7 @@ let
   ++ lib.optional config.services.upower.enable "/var/lib/upower"
   # The power profile last chosen.
   ++ lib.optional config.services.power-profiles-daemon.enable "/var/lib/power-profiles-daemon"
-  # Scrub status and resume position; the system-health MCP reads it.
+  # Scrub status and resume position; the claudeos plugin's scrub_status tool reads it.
   ++ lib.optional config.services.btrfs.autoScrub.enable "/var/lib/btrfs"
   # regreet remembers the last user and session (hosts on the Quickshell
   # greeter keep no state).

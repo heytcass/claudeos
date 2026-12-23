@@ -19,6 +19,7 @@ in
     ./git.nix
     ./vscode.nix
     ./claude-code.nix
+    ./claude-plugin.nix
     ./claudeos-help.nix
     ./zathura.nix
   ];

@@ -1,6 +1,6 @@
 # ClaudeOS Capabilities
 
-ClaudeOS is a Claude-native NixOS system where Claude is integrated at every layer: desktop keybindings, shell commands, MCP servers, Claude Code agents/skills/hooks, and background monitoring with self-healing. This document is the single reference for what's available and when to use it.
+ClaudeOS is a Claude-native NixOS system where Claude is integrated at every layer: desktop keybindings, shell commands, the claudeos plugin, MCP servers, Claude Code agents/skills/hooks, and background monitoring with self-healing. This document is the single reference for what's available and when to use it.
 
 Run `claudeos` in a terminal to see the user-facing quick reference.
 
@@ -12,14 +12,18 @@ Ground truth for everything Nix — two consolidated tools (`nix`, `nix_versions
 
 **When to use:** Before writing ANY option name or package reference — never from memory. Also for "which nixpkgs commit had version X" questions (`nix_versions`).
 
-### system-health (`mcp-system-health`)
+Note: `nixos`, `context7` and `unifi` are registered in the repo's tracked `.mcp.json` (project scope), so they load in sessions opened in this repo. The old `~/.claude/.mcp.json` seed was dead config — Claude Code never reads that path (discovered 2026-07-12). The old `niri` MCP server was retired when the Niri compositor was dropped (2026-06); GNOME itself was removed 2026-07.
 
-System diagnostics plus runtime config validation — checks `nix build` cannot do.
+## The claudeos plugin
+
+ClaudeOS's own Claude integration lives in `plugin/`, a Claude plugin that `home/claude-plugin.nix` links into `~/.claude/skills/claudeos`. It loads in **every** session on the machine (the desktop app's Code tab, the terminal, headless lanes), not only sessions in this repo, and it is read in place: a change to it is live in the next session with no rebuild (`plugin/README.md` has the layout, how to add a tool, and what is planned).
+
+Its tools are named `mcp__claudeos__<tool>` (allow them all with `mcp__claudeos__*`). Until 2026-12-23 they were the Nix-built `system-health` MCP server (`mcp__system-health__*`), registered only for this repo.
 
 | Tool | Purpose |
 |------|---------|
 | `disk_usage` | BTRFS filesystem usage and free space |
-| `failed_services` | Lists failed systemd services (system + user) |
+| `failed_services` | Lists failed systemd services |
 | `recent_errors` | Recent error-level journal entries |
 | `system_status` | Uptime, memory, CPU temp, battery |
 | `snapshot_list` | Btrfs snapshots from snapper (root + home) |
@@ -34,8 +38,6 @@ System diagnostics plus runtime config validation — checks `nix build` cannot 
 | `pick_target` | Ask the user to point at something (see *Point at it* below): a pill with the prompt on every monitor, `Super+Shift+P` freezes the monitor they are on, a click or drag returns the window identity and geometry |
 
 **When to use:** Investigating build failures, system issues, disk space, or any diagnostic question. **Proactive:** If the user mentions a build error or system issue, check `failed_services` and `recent_errors` before guessing at the cause. The three `hypr_*`/`quickshell_*` tools run the CLAUDE.md "validate against the running binary" workflow — use them before rebuilding any Hyprland/QML change (session-only; they degrade gracefully in headless lanes).
-
-Note: MCP servers are registered in the repo's tracked `.mcp.json` (project scope). The old `~/.claude/.mcp.json` seed was dead config — Claude Code never reads that path (discovered 2026-07-12; both servers had been silently unregistered). The old `niri` MCP server was retired when the Niri compositor was dropped (2026-06); GNOME itself was removed 2026-07.
 
 ## Agents
 
@@ -155,7 +157,7 @@ Raw IPC (what the CLI calls; `ms` 0 = default): `qs ipc call spotlight rect X Y 
 `qs ipc call spotlight window QUERY TEXT MS` (resolves in the bar; a miss only logs),
 `qs ipc call spotlight clear`.
 
-**From an agent, use the `system-health` MCP tools `spotlight` / `spotlight_clear`
+**From an agent, use the claudeos plugin tools `spotlight` / `spotlight_clear`
 rather than the CLI.** The tool takes rectangle coordinates relative to a
 monitor (what a screenshot of it shows) and adds the monitor origin itself —
 the laptop panel is not at 0,0 in the global layout once a second monitor has
@@ -199,8 +201,8 @@ newer pick supersedes an older one, which is reported as cancelled.
 | 1 | the user cancelled (Esc, or Cancel on the pill) | `{"cancelled":true}` |
 | 2 | timed out, or no bar | — |
 
-**From an agent, use the `system-health` MCP tool `pick_target`** (`prompt`,
-`seconds`, default 300, max 900). It blocks until the user acts, so write the
+**From an agent, use the claudeos plugin tool `pick_target`** (`prompt`,
+`seconds`, default 300, max 580). It blocks until the user acts, so write the
 prompt as the thing you need ("the terminal you want pinned") and call it
 once; a cancel means stop and ask, not retry. Pairs with `spotlight`: the
 address it returns is a valid `window` target.
@@ -219,7 +221,7 @@ Fish shell functions available in any terminal. Defined in `home/shell/fish.nix`
 | `today` | Open the morning desk dashboard in Chrome app mode (`today --refresh` rebuilds it first) |
 | `usage` | Claude subscription limits (session/weekly percent + reset times) — terminal twin of the bar's fuel-gauge ring (`home/quickshell/ClaudeWidget.qml`) |
 | `wish "..."` | The wish lane from the terminal — same agent the summon's Wish row runs; wish in, `wish/*` PR out. `wish --reply "..."` continues the latest wish |
-| `why "..."` | Natural-language diagnostics — an agent investigates the running system (system-health MCP, journals, units) and answers with cited evidence |
+| `why "..."` | Natural-language diagnostics — an agent investigates the running system (claudeos plugin tools, journals, units) and answers with cited evidence |
 | `wherewasi` | "Where was I?" from structured state only (windows, repo status, recent commands) — the no-surveillance answer to Copilot Recall |
 | `recall "..."` | Find a file, page or command you touched by what it was about: keyword (FTS5) plus on-device semantic search, ranked with recency. Time words in the query (yesterday, tuesday, last week, 3 days ago) become a window, printed above the results. Partial matches are labeled, identical files collapse to one hit, and up to two strong web or shell hits are kept in the top ten. `--since 7d`, `--source files\|web\|shell`, `--json`, `--status`, `--forget <glob>` (stays forgotten), `--purge`. Nothing leaves the machine. Also the summon's "Recall" row |
 | `claudeos-closure-report` | Which explicitly installed packages never ran in the window (default 90 days) and which tools you keep running through comma. No model call. `--days N`, `--all`, `--tsv` |
@@ -251,8 +253,8 @@ Fish shell functions available in any terminal. Defined in `home/shell/fish.nix`
 
 Guidelines for when Claude should suggest or use capabilities without being asked:
 
-- **Build errors:** Check `system-health` → `failed_services` and `recent_errors` before guessing at causes
-- **Disk space concerns:** Use `system-health` → `disk_usage` and `nix_store_size` to give concrete numbers
+- **Build errors:** Check the claudeos plugin's `failed_services` and `recent_errors` before guessing at causes
+- **Disk space concerns:** Use the claudeos plugin's `disk_usage` and `nix_store_size` to give concrete numbers
 - **After config changes:** Suggest `/deploy` or remind about the validate → build → apply workflow
 - **Module creation:** If user wants to add a new service/app, suggest `/add-module` to scaffold correctly
 - **NixOS option lookup:** Use `nixos` MCP to verify options exist before adding them to config
