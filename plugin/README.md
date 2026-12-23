@@ -36,6 +36,7 @@ finds them on PATH and says so plainly when one is missing.
 | `tools/diagnostics.ts` | `disk_usage`, `failed_services`, `recent_errors`, `system_status`, `snapshot_list`, `network_status`, `nix_store_size`, `scrub_status` |
 | `tools/compositor.ts` | `hypr_config_check`, `hypr_config_errors`, `quickshell_check` |
 | `tools/pointing.ts` | `spotlight`, `spotlight_clear`, `pick_target` |
+| `tools/context.ts` | `context`: what the user was just doing (windows and titles, Claude sessions, recent files and shell commands), on request only |
 
 The model sees each tool as `mcp__claudeos__<name>`, and permission rules use
 the same names (`mcp__claudeos__*` for all of them).
@@ -64,11 +65,13 @@ a redesign.
 
 | Planned | Where it goes |
 |---------|---------------|
-| **Context tool**: what the user was just doing (focused window, workspace, recent activity), on request | A new `tools/context.ts`, added to `tools` in `register.ts` |
-| **Session-start context**: the same, given to every session as it opens | The `session.start` hook in `register.ts` (or a `prompt.compose` hook that adds a section), reusing `tools/context.ts` |
 | **Window and workspace control**: structured Hyprland actions (focus, move, arrange, list) in place of pixel-based control | A new `tools/windows.ts` over `hyprctl -j` and `hyprctl dispatch` |
 | **App panels** that replace bar surfaces (what needs me, cards, system health) | A `ui.render` hook on `Pane` in `register.ts` (renamed `register.tsx`), with each panel in its own file under a new `panels/` folder |
 | **Snapshot at session start**, so every session is reversible | The `session.start` hook in `register.ts`, calling a snapshot command that Nix provides (the btrfs and snapper side stays in Nix; only the trigger lives here) |
+
+Decided against (owner, 2026-12-23): giving every session context as it opens.
+What `context` returns leaves the machine as part of the conversation, so it
+is sent only when a session calls the tool.
 
 Skills, agents and command hooks that should follow the user into every
 session (not only this repo) can move here too: a plugin also loads `skills/`,
