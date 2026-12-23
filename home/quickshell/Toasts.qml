@@ -1,7 +1,7 @@
 // Toasts.qml — live notification popups, top-right, one stack per monitor.
 // Auto-expire (except Critical); click to dismiss; action buttons invoke.
 // Below the server's notifications sit the bar's own notes (Notifications.
-// announce: the quiet-queue flush, a fresh Jasper insight) — same card, no
+// announce: the quiet-queue flush) — same card, no
 // icon, no actions; Notifications.qml expires them, a click dismisses.
 import QtQuick
 import QtQuick.Layouts

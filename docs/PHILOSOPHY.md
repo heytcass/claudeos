@@ -256,14 +256,16 @@ it would create a second brain with separate auth, memory, and voice. The
 rule generalizes: **take the thinking, not the daemon.** Port doctrines into
 prompts; let collectors be dumb scripts; let Claude Code be the only brain.
 
-The *name* survives, though. "Jasper" is the voice of the **personal** lane —
-the household/family-calendar companion, as distinct from ClaudeOS's *system*
-automations (ClaudeOS is the system's agent; Jasper is Tom's). But it is a
-lane, not a process: dumb collectors (gcalcli, weather, routes) → one
-`claude -p` call carrying Jasper's persona and ownership-aware, one-insight
-prompt → the Quickshell bar as its face. So both things are true at once —
-Jasper is not retired, and the daemon is not revived. *(Resolved 2026-07-11,
-superseding an earlier "daemon revival" sketch.)*
+From 2026-07-11 the name lived on as a lane: dumb collectors (gcalcli,
+weather) → one `claude -p` call carrying Jasper's persona → a sentence in the
+bar's calendar popup. **That lane was retired on 2026-12-23 (owner decision):
+it no longer did what its owner wanted.** The personal, household side now
+belongs to the home agent, which runs off this laptop and is reached through
+the Claude app and Telegram. A lane that lets the home agent reach into
+ClaudeOS is a possible future, and it would start where every lane starts:
+propose a change as a PR, never apply one. What stays is the doctrine Jasper
+proved: significance-gated thinking, one insight and never a feed, ownership
+awareness.
 
 ## The constitution
 

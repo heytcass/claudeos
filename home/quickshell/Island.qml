@@ -3,7 +3,7 @@
 // it speaks only for the time and for Claude (2026-11). Everything else it
 // used to carry moved to a surface that already existed: media to the right
 // pill's MediaWidget, notification peeks to toasts, the volume/brightness OSD
-// to the VolumeWidget, Jasper to a toast note + the calendar popup, the
+// to the VolumeWidget, the
 // shelf to its hotkey (Bar.qml). Five faces, highest priority first (the
 // exact order, with the needs face's two slots, is at `state:` below):
 //   · quiet      → Super+N with an empty queue: a still "nothing waiting",

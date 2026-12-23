@@ -4,7 +4,6 @@
   imports = [
     ./terminals.nix
     ./claude.nix
-    ./jasper.nix
     ./mcp-system-health
     ./claude-monitor
     ./morning-desk.nix
@@ -19,24 +18,17 @@
     ./shelf
     ./unifi-endpoint.nix
     ./friction.nix
+    ./focus-watch.nix
   ];
 
-  # Enable Claude and Jasper by default (override per-host with `false`)
+  # Enable Claude by default (override per-host with `false`)
   claude-os.claude.enable = lib.mkDefault true;
-  # Jasper is now a ClaudeOS lane, not the old Rust daemon (docs/PHILOSOPHY.md
-  # "On Jasper specifically" — take the thinking, not the daemon). It rides the
-  # Claude subscription (no dedicated API key) and writes a gated insight for
-  # the bar; cheap to leave on.
-  claude-os.jasper.enable = lib.mkDefault true;
-  # Who's-who / relationships live in an untracked local file (this repo is
-  # public). Missing file = section silently skipped, so this is safe to set
-  # on hosts that haven't written one yet.
-  claude-os.jasper.personalContextFile = lib.mkDefault "/home/tom/.config/jasper-companion/context.md";
   claude-os.monitor.enable = lib.mkDefault true;
   claude-os.monitor.dailyBrief = lib.mkDefault true;
   claude-os.monitor.journalDiary = lib.mkDefault true;
   claude-os.morningDesk.enable = lib.mkDefault true;
   claude-os.friction.enable = lib.mkDefault true;
+  claude-os.focusWatch.enable = lib.mkDefault true;
   claude-os.closureUsage.enable = lib.mkDefault true;
   claude-os.recall.enable = lib.mkDefault true;
 

@@ -7,11 +7,11 @@
     # which is available during early boot — unlike a user home directory key.
   };
 
-  # Every secret is user-owned, mode 0400. The jasper_* five are the personal-
-  # world credentials for the Jasper lane and morning desk (Google OAuth for
-  # gcalcli, weather/routes keys, home address — modules/apps/jasper.nix;
-  # jasper_anthropic_api_key was retired with the daemon: the lane rides the
-  # Claude subscription). unifi_api_key is exported by fish as UNIFI_API_KEY
+  # Every secret is user-owned, mode 0400. The two jasper_google_client_* are
+  # the Google OAuth app the morning desk's gcalcli uses (the name is history:
+  # the Jasper lane that first used them was retired 2026-12-23, and its
+  # weather/routes/home-address entries are no longer declared, though they
+  # remain in secrets.yaml). unifi_api_key is exported by fish as UNIFI_API_KEY
   # for the UniFi MCP server (.mcp.json expands it from the environment —
   # never hardcoded in git again); github_automation_token is the headless
   # automation lane's fine-grained PAT (exported as GH_TOKEN by
@@ -21,9 +21,6 @@
       [
         "jasper_google_client_id"
         "jasper_google_client_secret"
-        "jasper_google_weather_api_key"
-        "jasper_google_routes_api_key"
-        "jasper_home_address"
         "unifi_api_key"
         "github_automation_token"
       ]

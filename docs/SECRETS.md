@@ -29,13 +29,13 @@ Two age public keys can decrypt `secrets/secrets.yaml`:
 
 ### Declared secrets
 
-`modules/common/secrets.nix` declares seven secrets, all owned by the user with mode `0400`. Five are Jasper's personal-world credentials (`jasper_anthropic_api_key` was retired with the daemon — removed from both the declaration and the yaml on 2026-07-11; the lane rides the Claude subscription):
+`modules/common/secrets.nix` declares four secrets, all owned by the user with mode `0400`:
 
-- `jasper_google_client_id` / `jasper_google_client_secret` — the Google OAuth app for the one-time `gcalcli init` (calendar); also reused by `morning-desk.nix`
-- `jasper_google_weather_api_key` — reserved (the lane currently uses keyless wttr.in)
-- `jasper_google_routes_api_key` / `jasper_home_address` — reserved for the future Routes travel-time enhancement (see `modules/apps/jasper.nix`)
+- `jasper_google_client_id` / `jasper_google_client_secret` — the Google OAuth app for the one-time `gcalcli init` (calendar), used by `morning-desk.nix`. The name is history: the Jasper lane was retired 2026-12-23.
+- `unifi_api_key` (fish exports `UNIFI_API_KEY` from its path for the UniFi MCP server).
+- `github_automation_token` — the headless automation lanes' fine-grained PAT.
 
-plus `unifi_api_key` (fish exports `UNIFI_API_KEY` from its path for the UniFi MCP server).
+`jasper_google_weather_api_key`, `jasper_google_routes_api_key` and `jasper_home_address` are still encrypted in `secrets/secrets.yaml` but no longer declared, so nothing decrypts them. Remove them with `sops secrets/secrets.yaml` when convenient.
 
 All other authentication is handled outside sops-nix:
 - **SSH keys:** Stored in `~/.ssh/` with proper permissions (not managed declaratively)
@@ -129,4 +129,4 @@ rebuild                            # redeploys /run/secrets/*
 ---
 
 *Last updated: 2026-06-11*
-*Status: sops-nix decrypts via each host's own SSH host key (transporter + gti both recipients as of 2026-07-17); jasper_* + unifi + github_automation secrets declared*
+*Status: sops-nix decrypts via each host's own SSH host key (transporter + gti both recipients as of 2026-07-17); calendar OAuth + unifi + github_automation secrets declared*

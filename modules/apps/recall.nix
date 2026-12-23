@@ -1623,7 +1623,7 @@ in
     ];
 
     # A plain oneshot on timers.target; it must never touch
-    # graphical-session.target (see modules/apps/jasper.nix).
+    # graphical-session.target (the retired Jasper lane hit this).
     systemd.user.services.claudeos-recall-index = {
       description = "Index recently touched files, browser history and shell history for local recall";
       serviceConfig = {

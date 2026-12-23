@@ -19,7 +19,7 @@ pragma Singleton
 // never reaches here — it enters the bar only as the notification's own text.
 //
 // Not everything the bar wants to say is a D-Bus notification: the quiet
-// flush and Jasper's fresh insight are the bar's own words. Those go through
+// flush is the bar's own words. It goes through
 // announce() into `notes`, which Toasts.qml renders in the same stack.
 //
 // Verified live against Quickshell 0.3.0 (2026-07-18): `notify-send -u low`

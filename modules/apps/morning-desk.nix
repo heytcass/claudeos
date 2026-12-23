@@ -607,8 +607,8 @@ let
       today=$(date "+%A, %B %-d, %Y")
       now_hour=$(date +%-H)
 
-      # Shared collectors (lib/claude-script.nix) — same sources as the jasper
-      # lane; this script only owns its jq shape and the setup hint.
+      # Shared collectors (lib/claude-script.nix);
+      # this script only owns its jq shape and the setup hint.
       weather=$(claudeos_wttr_json \
         | jq -c '{now: .current_condition[0] | {tempF: .temp_F, feelsF: .FeelsLikeF, desc: .weatherDesc[0].value}, today: .weather[0] | {maxF: .maxtempF, minF: .mintempF, hourly: [.hourly[] | {time, tempF, chanceofrain, desc: .weatherDesc[0].value}]}}' 2>/dev/null)
       [[ -z "$weather" ]] && weather="unavailable"
