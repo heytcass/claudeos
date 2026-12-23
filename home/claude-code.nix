@@ -6,7 +6,7 @@
 #
 # MCP servers are NOT seeded here: ~/.claude/.mcp.json turned out to be a path
 # Claude Code never reads (user scope lives in ~/.claude.json, project scope in
-# <repo>/.mcp.json). The claudeos servers (nixos, system-health) are registered
+# <repo>/.mcp.json). The repo's MCP servers (nixos, context7, unifi) are registered
 # in the repo's tracked .mcp.json — Ring 1, versioned, no seed dance. This
 # module just puts their binaries on PATH.
 {

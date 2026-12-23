@@ -307,7 +307,7 @@ Stylix theming, Qt, and XDG portals. References `lib/theme.nix` for font names.
 
 ## modules/apps/ -- Applications
 
-User-facing applications. Imported via `modules/apps/default.nix` which pulls in: `terminals.nix`, `claude.nix`, `mcp-system-health`, `claude-monitor`, `morning-desk.nix`. Default-enables `claude-os.claude`, `claude-os.monitor` (+ `dailyBrief` + `journalDiary`), and `claude-os.morningDesk`.
+User-facing applications. Imported via `modules/apps/default.nix` which pulls in: `terminals.nix`, `claude.nix`, `claude-monitor`, `morning-desk.nix`. Default-enables `claude-os.claude`, `claude-os.monitor` (+ `dailyBrief` + `journalDiary`), and `claude-os.morningDesk`.
 
 **Direct installs** (in `default.nix`): `google-chrome`, `obsidian`
 
@@ -337,14 +337,14 @@ Claude Code CLI and Claude Desktop.
 
 **Claude Desktop:** Installed via home-manager using the `claude-desktop-linux` flake input (follows main nixpkgs again). The flake repackages Anthropic's official Linux deb and wraps it with Wayland flags. The package is defined once in `lib/claude-desktop.nix`, shared by this module and the supervised service in `home/claude-desktop.nix`, and overridden there with `commandLineArgs = "--password-store=gnome-libsecret"`: Chromium picks its secret store from `XDG_CURRENT_DESKTOP`, doesn't recognize `Hyprland`, and would otherwise use an unencrypted store despite gnome-keyring running.
 
-### modules/apps/mcp-system-health/
+### plugin/ (the claudeos Claude plugin; not a Nix module)
 
-System health MCP server for Claude Code.
+ClaudeOS's Claude-facing layer, split out of Nix on 2026-12-23. It replaced `modules/apps/mcp-system-health/` (a Nix-built bash MCP server).
 
-- **Package:** `mcp-system-health` -- self-contained Python3 MCP stdio server (no external deps)
-- **Protocol:** JSON-RPC 2.0 with Content-Length framing (MCP standard)
-- **Tools exposed:** `disk_usage`, `failed_services`, `recent_errors`, `system_status`, `snapshot_list`, `network_status`, `nix_store_size`, `scrub_status`
-- Registered as `system-health` MCP server in `home/claude-code.nix` (seeded `.mcp.json`)
+- **What it is:** a Claude plugin whose hooks module (`plugin/hooks/register.ts`) registers the system tools natively: diagnostics, the Hyprland and Quickshell config checks, `spotlight` and `pick_target`. Tools are named `mcp__claudeos__<tool>`
+- **How it is installed:** `home/claude-plugin.nix` links `~/.claude/skills/claudeos` to `~/.config/claudeos/plugin`; Claude Code reads it in place, in every session
+- **Why it is not Nix:** ring 2. A change is live in the next session with no rebuild
+- **Details:** `plugin/README.md`
 
 ### modules/apps/claude-monitor/
 
@@ -463,7 +463,7 @@ Claude Code configuration, two-ring style: Nix SEEDS the config once, then the l
 
 - **Seed-once activation:** `~/.claude/settings.json` and `~/.claude/.mcp.json` are copied from Nix-built seeds only if they don't exist -- Claude Code, `/config`, and MCP experimentation own the live files afterwards. To re-seed: delete the file and rebuild
 - **Seeded settings:** statusline, globally-enabled plugins (github, learning-output-style, telegram), permissions, env
-- **Seeded MCP servers:** `nixos` (mcp-nixos via `nix run`), `system-health` (`mcp-system-health` binary)
+- **MCP servers:** not seeded; `nixos` is registered in the repo's `.mcp.json`. The system tools moved to the claudeos plugin (`plugin/`, linked by `home/claude-plugin.nix`)
 - **Statusline:** installed as a stable `claude-statusline` command on PATH (so the seeded settings never point at a GC-able store path); reads the Stylix palette for a themed status bar showing directory, git info, model, context usage, and cost estimate
 - **Hooks (`claudeos-agent-hook`):** merged into the live `settings.json` per (event, matcher, command) on every activation. Since 2026-11-08 only the *waiting* twinkle remains (PreToolUse `AskUserQuestion`, Notification `permission_prompt|elicitation_dialog` → `qs ipc call sonic waiting`). The per-prompt `begin`/`refresh`/`end` marker hooks and the haiku activity-phrase summarizer were retired: the bar now reads the app's own `~/.claude/sessions/<pid>.json` (title + busy/idle) through `home/quickshell/Sessions.qml`. The activation prunes the retired stanzas from the live file once
 
@@ -583,7 +583,7 @@ Notable dependency chains:
 - `home/shell/fish.nix` relies on tools configured in `home/shell/cli-tools.nix` (eza, bat, batman, zoxide) and on `nh` (`modules/common/nix.nix`), snapper (`modules/common/snapshots.nix`), and `generation-label` (`modules/common/generation-label.nix`) in the `rebuild` function
 - `lib/theme.nix` is imported as pure data by `modules/desktop/fonts.nix`, `modules/desktop/theme.nix`, and `home/ghostty.nix`
 - `home/claude-code.nix` seeds Claude Code settings; the statusline ships as the stable `claude-statusline` command
-- `modules/apps/mcp-system-health/` registered in the seeded `.mcp.json` (`home/claude-code.nix`)
+- `plugin/` (the claudeos Claude plugin) is linked into `~/.claude/skills/claudeos` by `home/claude-plugin.nix`; lanes allow its tools as `mcp__claudeos__*`
 - `modules/common/self-heal.nix` and `modules/apps/claude-monitor/` save agent session ids consumed by the fish `approve` function
 - `modules/apps/claude-monitor/` (Tier 4) writes `diary-actionable.txt`, consumed by both the daily brief and `modules/apps/morning-desk.nix`
 

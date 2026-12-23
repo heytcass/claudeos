@@ -522,7 +522,7 @@ let
       Legend: <path> <file> <str> <n> <hash> <url> <addr> <val> stand for arguments that varied or were removed for privacy. A window finding reads CLASS ACTION [TARGET]; a region target is COLUMN-ROW:WIDTHxHEIGHT in thirds and percent of the monitor. A sequence is commands run one after another.
 
       For EACH finding choose the smallest change that removes the manual step, in exactly one of these three files and nowhere else:
-      - home/hyprland.nix — a window rule in the existing window_rule list, for a window finding. Follow the comments above that list exactly (the Lua shape, 'float = true', regex escaping) and give the rule a name. If the mcp__system-health__hypr_config_check tool is available, check the rule with it.
+      - home/hyprland.nix — a window rule in the existing window_rule list, for a window finding. Follow the comments above that list exactly (the Lua shape, 'float = true', regex escaping) and give the rule a name. If the mcp__claudeos__hypr_config_check tool is available, check the rule with it.
       - home/shell/fish.nix — an abbreviation (shellAbbrs) for a long command, or a function for a sequence or a command with arguments. Pick a short name that does not collide with anything in that file or with a common program.
       - lib/keybindings.nix — a registry entry, when the thing is an action worth reaching from the summon. NEVER a new key: no 'binding' and no 'display' field (PHILOSOPHY: one key in, not a shortcut per feature).
 
@@ -537,7 +537,7 @@ let
       FRICTION-SKIP: <number> | <one-line reason>"
 
       text=$(claude_headless ${cfg.model} "$prompt" \
-        --allowedTools 'Read,Grep,Glob,Edit,Bash(git status*),Bash(git diff*),Bash(git log*),Bash(git add *),Bash(git commit *),Bash(nix build*--dry-run*),Bash(nix fmt*),Bash(hostname),mcp__nixos__*,mcp__system-health__hypr_config_check')
+        --allowedTools 'Read,Grep,Glob,Edit,Bash(git status*),Bash(git diff*),Bash(git log*),Bash(git add *),Bash(git commit *),Bash(nix build*--dry-run*),Bash(nix fmt*),Bash(hostname),mcp__nixos__*,mcp__claudeos__hypr_config_check')
 
       # Throw the run away: nothing pushed, branch gone, findings NOT recorded
       # (they come up again next week).

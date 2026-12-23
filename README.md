@@ -151,10 +151,10 @@ Two design rules shape everything:
   Code); collectors are dumb scripts; doctrines are ported into prompts.
   No second assistant process with its own auth, memory, and voice.
 
-Claude-native tooling throughout: two MCP servers (`nixos` for ground-truth
-option/package lookup — agents never write Nix options from memory; and
-`system-health` for diagnostics plus runtime validation `nix build` can't do,
-like trialing Hyprland config against the live compositor), five scoped
+Claude-native tooling throughout: the `nixos` MCP server (ground-truth
+option/package lookup — agents never write Nix options from memory), the
+`claudeos` plugin (`plugin/`: diagnostics plus runtime validation `nix build` can't do,
+like trialing Hyprland config against the Hyprland binary, in every Claude session), five scoped
 subagents, repo-tracked hooks, and a Quickshell bar that is the system's one
 quiet voice. Full inventory: [`CAPABILITIES.md`](CAPABILITIES.md).
 

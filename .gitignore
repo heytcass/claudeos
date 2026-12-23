@@ -39,3 +39,6 @@ secrets/*.age
 
 # Cargo build output for in-repo Rust packages (pkgs/*)
 target/
+
+# Type declarations the Claude engine writes beside a loaded mod (plugin/README.md)
+plugin/.claude-plugin/types/

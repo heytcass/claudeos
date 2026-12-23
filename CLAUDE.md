@@ -39,6 +39,7 @@ modules/desktop/       # Hyprland + greetd, audio, fonts, Stylix theme
 modules/apps/          # System packages: terminals, claude, recall
 home/                  # home-manager modules: shell, git, ghostty, vscode, hyprland, quickshell/
 lib/                   # Helpers: mkSystem, hideDesktopEntries, theme utilities
+plugin/                # The claudeos Claude plugin: tools (and later hooks, panels) for every session. Ring 2: linked, not built — plugin/README.md
 assets/                # Static files (wallpapers, etc.)
 ```
 
@@ -62,6 +63,15 @@ Inside the worktree:
 
 **Important:** Never edit upstream module files or flake input sources directly. Never deploy from a worktree (`--flake <worktree>#…`): a host runs main and nothing else.
 
+## The claudeos plugin (Claude-facing code lives outside Nix)
+
+ClaudeOS's own Claude integration (the tools Claude calls, and next its hooks and panels) is a Claude plugin in `plugin/`, not Nix code. `home/claude-plugin.nix` links it into `~/.claude/skills/claudeos`; Claude Code reads it in place from the shared checkout, in every session on the machine. This is the two-ring rule applied to our own code (PHILOSOPHY.md): Nix keeps the slow-changing body, the plugin holds the fast-changing integration.
+
+- **New Claude-facing capability goes in the plugin, not in a Nix module.** A tool, a session hook or a panel is a file under `plugin/` (`plugin/README.md` says where). Nix only provides the commands it calls. Do not add a Nix-built MCP server or script for something a plugin tool can do.
+- **A plugin-only change needs no rebuild.** Validate with `claude plugin validate plugin`, try it with `claude --plugin-dir "$PWD/plugin" -p "…"` from the worktree, then land with `claudeos-land --no-deploy`. It is live in the next session once the shared checkout has it.
+- **Tool names are `mcp__claudeos__<tool>`.** Lanes that allow them (`lib/claude-script.nix`, `home/shell/fish.nix`, `modules/apps/friction.nix`) name them in Nix, so renaming a tool is a Nix change too.
+- **`$` cannot be passed to helpers** in a mod's source; tools get a `Sys` object instead (`plugin/tools/lib.ts`). `claude plugin validate` rejects the wrong shape and type-checks the module.
+
 ## Validation economy
 
 Match the cost of validation to the change. Run the cheapest check that can actually fail on the kind of mistake you might have made; climb only when it passes and the next rung catches something it cannot. A green check that could never have gone red is not evidence. Equally, a pile of green evals is not a substitute for the one rung that exercises your failure mode — a dry-run will never find a QML typo.
@@ -73,7 +83,7 @@ Match the cost of validation to the change. Run the cheapest check that can actu
 | 0 | **Edit-time hooks** (automatic) — `post-edit-check.sh` runs nixfmt, `nix-instantiate --parse`, and statix on every `.nix` you touch, and qmllint on every bar `.qml` (new findings only, diffed against HEAD) | free | Syntax errors, lint, formatting; in QML, misspelled `Theme`/`Motion` members and unknown properties or types, which load clean and read as `undefined` so rung 3 never sees them | Anything that needs evaluation; QML that qmllint cannot type (it has blind spots for some Quickshell types) |
 | 1 | **`nix fmt`** — treefmt: nixfmt + statix + deadnix. The gate form is `nix fmt -- --ci` (exit 1 if anything would change); `--check` does not exist and always fails | seconds | Formatting, lint, dead bindings — exactly what CI's first step rejects | Semantics |
 | 2 | **Targeted eval** — `nix eval .#nixosConfigurations.$(hostname).config.<path>`; for a generated file, `nix eval --raw` its `.text` | seconds | Wrong option name/type in *that* value; whether the rendered value is what you meant | Other hosts; anything outside that attribute; build failures |
-| 3 | **Runtime config checks** (`system-health` MCP, live session only) — `hypr_config_check` for new Hyprland lines, `quickshell_check` for QML (pass `qml_dir` from a worktree; briefly restarts the bar) | seconds | Config the Hyprland binary rejects; QML that fails to load and would blank the bar | Hook bodies (use `hyprctl eval`), bind option names (silently dropped — check by eye), how it *looks* (`/qml-dial-in`) |
+| 3 | **Runtime config checks** (claudeos plugin tools `mcp__claudeos__*`, live session only) — `hypr_config_check` for new Hyprland lines, `quickshell_check` for QML (pass `qml_dir` from a worktree; briefly restarts the bar) | seconds | Config the Hyprland binary rejects; QML that fails to load and would blank the bar | Hook bodies (use `hyprctl eval`), bind option names (silently dropped — check by eye), how it *looks* (`/qml-dial-in`) |
 | 4 | **Eval every host** — `nix flake check --no-build` + `nix build .#nixosConfigurations.<host>.config.system.build.toplevel --dry-run` for each host. `claudeos-validate` does both, on the checkout you run it from (worktree included) | ~1 min | Eval errors, missing options, type errors and assertions on *every* host — including the one you aren't on. The pre-commit hook enforces the `--no-build` half for staged `.nix` | Derivations that fail to build; anything at runtime |
 | 5 | **Full build of the affected host** — `nix build .#nixosConfigurations.$(hostname).config.system.build.toplevel` | seconds to an hour (incremental on the running host; cold after a lock bump) | Build-time failures: patches that no longer apply, overrides/overlays that fail, `writeShellScriptBin` syntax checks on embedded scripts (every `mkClaudeScriptBin`), packages removed upstream | Boot and runtime behaviour |
 | 6 | **`nix flake check`** (no `--no-build`) — `checks` *are* every host's toplevel, so this builds all of them | rung 5 × hosts (toplevels already in the store are skipped) | Build failures on the host you aren't on | Same as rung 5 |
@@ -91,6 +101,7 @@ CI (`validate.yml`) runs rung 1, the rung-4 dry-runs, and rung 5 for transporter
 | Docs-only (`*.md` no Nix expression reads) | none — `nix fmt -- --ci` if you touched anything else | — |
 | Nix module value / option | 4 | 5 if it adds or overrides a package, adds an overlay/patch, or edits an embedded shell script |
 | Hyprland config (`home/hyprland.nix`) | 3 (`hypr_config_check` on each new line) + 4 | 2 to read the generated `hyprland.lua` before trialling it; `hyprctl eval` for any hook body |
+| Claude plugin (`plugin/`) | `claude plugin validate plugin`, then call the changed tool in a `claude --plugin-dir` session | 4 only if a `.nix` file changed too |
 | Quickshell QML (`home/quickshell/`) | 3 (`quickshell_check`) | 4 if `home/hyprland.nix` changed too (Theme.qml is generated there) |
 | New package / overlay / input override | 5 | 6 if it differs per host |
 | `flake.lock` bump | 6 | 7 — CI's `lock-gate` runs it for gti on every lock PR (Dependabot included); locally, or let the weekly auto-update lane do it |
@@ -104,7 +115,7 @@ CI's required checks (ruleset "main: Validate must pass") are `actionlint`, `fla
 
 `nix build` / `nix flake check` only check Nix **evaluation** — they cannot parse the *contents* of a generated `hyprland.conf` or the Quickshell QML. A config that builds green can still be rejected at runtime: e.g. Hyprland 0.55 changed `windowrule` grammar to space-separated (`float class:^(…)$`), so the old comma form (`float, class:…`) builds fine but throws `invalid field float` and raises Hyprland's on-screen config-error banner. Likewise a single broken QML file blanks the entire bar (Quickshell registers the config dir as one module).
 
-So validate **new Hyprland config values against the Hyprland binary** before rebuilding. The `system-health` MCP server wraps this workflow as tools: `hypr_config_check` (appends a trial line to a temp copy of the deployed config and parses it with `Hyprland --verify-config` — nothing is mutated, no reload, no live session required), `hypr_config_errors` (empty = green), and `quickshell_check` (overlays repo QML onto the deployed config and load-checks with `qs -p`; pass `qml_dir` from worktrees).
+So validate **new Hyprland config values against the Hyprland binary** before rebuilding. The claudeos plugin (`plugin/tools/compositor.ts`) wraps this workflow as tools: `hypr_config_check` (appends a trial line to a temp copy of the deployed config and parses it with `Hyprland --verify-config` — nothing is mutated, no reload, no live session required), `hypr_config_errors` (empty = green), and `quickshell_check` (overlays repo QML onto the deployed config and load-checks with `qs -p`; pass `qml_dir` from worktrees).
 
 Manual fallback: `Hyprland --verify-config -c <file>` must print `config ok`, and `qs -p <writable copy>/shell.qml` must load with no errors. Three traps worth knowing:
 

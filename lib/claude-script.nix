@@ -65,7 +65,7 @@ let
     DIARY_ACTIONABLE_FILE="$MONITOR_CACHE_DIR/diary-actionable.txt"
     DAILY_BRIEF_FILE="$MONITOR_CACHE_DIR/daily-brief.txt"
     # Diagnostic tool set for interactive "open in Claude" handoffs
-    CLAUDEOS_DIAG_TOOLS='Bash,Read,Grep,Glob,mcp__system-health__*'
+    CLAUDEOS_DIAG_TOOLS='Bash,Read,Grep,Glob,mcp__claudeos__*'
 
     # Tag lane notifications with x-claudeos-lane so the shell's router (Phase
     # 1b, home/quickshell/Notifications.qml) can route by lane if a rule wants

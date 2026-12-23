@@ -4,7 +4,6 @@
   imports = [
     ./terminals.nix
     ./claude.nix
-    ./mcp-system-health
     ./claude-monitor
     ./morning-desk.nix
     ./cards.nix
