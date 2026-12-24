@@ -36,6 +36,7 @@ finds them on PATH and says so plainly when one is missing.
 | `tools/diagnostics.ts` | `disk_usage`, `failed_services`, `recent_errors`, `system_status`, `snapshot_list`, `network_status`, `nix_store_size`, `scrub_status` |
 | `tools/compositor.ts` | `hypr_config_check`, `hypr_config_errors`, `quickshell_check` |
 | `tools/pointing.ts` | `spotlight`, `spotlight_clear`, `pick_target` |
+| `tools/windows.ts` | Window and workspace control over Hyprland: `windows_list`, `window_focus`, `window_move`, `window_resize`, `window_set`, `window_swap`, `window_close`, `workspace_focus`, `workspace_move` |
 | `tools/context.ts` | `context`: what the user was just doing (windows and titles, Claude sessions, recent files and shell commands), on request only |
 | `session/machine.ts` | The machine section every session opens with (host, running generation, failed services, a pointer to `context`), added to the system prompt by the `prompt.compose` hook in `register.ts`. Machine facts only |
 
@@ -66,7 +67,6 @@ a redesign.
 
 | Planned | Where it goes |
 |---------|---------------|
-| **Window and workspace control**: structured Hyprland actions (focus, move, arrange, list) in place of pixel-based control | A new `tools/windows.ts` over `hyprctl -j` and `hyprctl dispatch` |
 | **App panels** that replace bar surfaces (what needs me, cards, system health) | A `ui.render` hook on `Pane` in `register.ts` (renamed `register.tsx`), with each panel in its own file under a new `panels/` folder |
 | **Snapshot at session start**, so every session is reversible | The `session.start` hook in `register.ts`, calling a snapshot command that Nix provides (the btrfs and snapper side stays in Nix; only the trigger lives here) |
 
