@@ -32,6 +32,47 @@ jobs:
       - name: Lint GitHub Actions workflows
         run: nix run nixpkgs#actionlint -- .github/workflows/*.yml
 
+  # The claudeos plugin (plugin/) is not built by Nix, so nothing above looks
+  # inside it. This runs the same two commands as locally: `validate` reads
+  # the module as the engine will and type-checks it, `test` runs the
+  # plugin's *.test.ts files against a simulated machine (plugin/tests/).
+  # Neither needs a login or calls a model. Claude Code is installed the way
+  # the hosts install it (modules/apps/claude.nix). The live desktop check
+  # (plugin/tests/live-windows.sh) needs a Hyprland session and stays local.
+  plugin-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Did the plugin change?
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ] || ! git diff --quiet "$BASE"...HEAD -- plugin .github/workflows/validate.yml; then
+            echo "plugin=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "plugin=false" >> "$GITHUB_OUTPUT"
+            echo "No change under plugin/: nothing to test."
+          fi
+
+      - name: Install Claude Code
+        if: steps.changed.outputs.plugin == 'true'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Validate the plugin
+        if: steps.changed.outputs.plugin == 'true'
+        run: claude plugin validate plugin
+
+      - name: Run the plugin's tests
+        if: steps.changed.outputs.plugin == 'true'
+        run: claude plugin test plugin
+
   flake-validate:
     runs-on: ubuntu-latest
     steps:

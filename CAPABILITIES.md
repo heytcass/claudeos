@@ -44,7 +44,7 @@ It also opens every session with a short **machine section** in the system promp
 | `window_move` | Move a window to a `workspace`, a `monitor`, one step in a `direction`, or (floating only) to `x`,`y` on its monitor. `follow` defaults to false, so the user stays where they are |
 | `window_resize` | Resize to `width` x `height` px: exact for a floating window, as near as the layout allows for a tiled one |
 | `window_set` | Set `floating`, `fullscreen` (`off`, `fullscreen`, `maximized`) and `pinned`; only what differs is changed |
-| `window_swap` | Swap the places of two tiled windows |
+| `window_swap` | Swap the places of two tiled windows. Keyboard focus stays on the window that had it (also true of `window_move` without `follow`, and `window_set`) |
 | `window_close` | Ask a window to close, as its close button does. If the app holds it open (unsaved work) the answer says so; never forced |
 | `workspace_focus` | Switch to a workspace |
 | `workspace_move` | Move a workspace, with its windows, to another monitor |

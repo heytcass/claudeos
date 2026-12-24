@@ -156,6 +156,27 @@ async function after(sys: Sys, address: string, monitors: readonly Monitor[]): P
   return now === undefined ? '(the window is no longer open)' : describe(now, monitors)
 }
 
+/** The address of the window that has the keyboard, if any. */
+async function focusedAddress(sys: Sys): Promise<string | undefined> {
+  return (await clients(sys)).find(one => one.focusHistoryID === 0)?.address
+}
+
+/**
+ * Gives the keyboard back to the window that had it before an action. Some
+ * dispatchers focus the window they act on (seen live, 2026-12-23: a swap
+ * left focus on the swapped window, so the user's typing went to it); an
+ * arrangement the user asked for must not also move their cursor.
+ */
+async function keepFocus(sys: Sys, before: string | undefined): Promise<void> {
+  if (before === undefined) return
+  await sys.sleep(120)
+  const all = await clients(sys)
+  const now = all.find(one => one.focusHistoryID === 0)?.address
+  if (now === before || !all.some(one => one.address === before)) return
+
+  await dispatch(sys, `hl.dsp.focus({ window = "address:${before}" })`)
+}
+
 async function windowsList(sys: Sys): Promise<string> {
   if (!(await isHyprAvailable(sys))) return NO_SESSION
   const monitors = await hyprJson<Monitor>(sys, 'monitors')
@@ -229,9 +250,12 @@ async function windowMove(sys: Sys, args: Args): Promise<string> {
     lua = `hl.dsp.window.move({ x = ${monitor.x + left}, y = ${monitor.y + top}, ${target} })`
   }
 
+  const hadFocus = await focusedAddress(sys)
   const problem = await dispatch(sys, lua)
+  if (problem !== undefined) return problem
+  if (args.follow !== true) await keepFocus(sys, hadFocus)
 
-  return problem ?? `Moved: ${await after(sys, window.address, monitors)}`
+  return `Moved: ${await after(sys, window.address, monitors)}`
 }
 
 /**
@@ -327,10 +351,12 @@ async function windowSet(sys: Sys, args: Args): Promise<string> {
   if (steps.length === 0) {
     return `Already so, nothing to change: ${describe(window, monitors)}`
   }
+  const hadFocus = await focusedAddress(sys)
   for (const step of steps) {
     const problem = await dispatch(sys, step)
     if (problem !== undefined) return `${problem} Now: ${await after(sys, window.address, monitors)}`
   }
+  await keepFocus(sys, hadFocus)
 
   return `Now: ${await after(sys, window.address, monitors)}`
 }
@@ -344,11 +370,13 @@ async function windowSwap(sys: Sys, args: Args): Promise<string> {
   if ('problem' in second) return second.problem
   if (first.window.address === second.window.address) return 'Those are the same window. Nothing was changed.'
 
+  const hadFocus = await focusedAddress(sys)
   const problem = await dispatch(
     sys,
     `hl.dsp.window.swap({ target = "address:${second.window.address}", window = "address:${first.window.address}" })`,
   )
   if (problem !== undefined) return problem
+  await keepFocus(sys, hadFocus)
 
   return [
     'Swapped:',

@@ -19,6 +19,7 @@ reads the files in place. So:
   `claude --plugin-dir <worktree>/plugin` loads that copy for one session.
 - **Check it** with `claude plugin validate plugin` (run from the repo root):
   it reads the module the way the engine will and type-checks it.
+- **Test it** with `claude plugin test plugin`: see *Testing* below.
 
 What Nix still owns for the plugin: the link, and the commands the tools call
 (`hyprctl`, `qs`, `btrfs`, `snapper`, `nmcli`, `claudeos-spotlight`,
@@ -39,6 +40,7 @@ finds them on PATH and says so plainly when one is missing.
 | `tools/windows.ts` | Window and workspace control over Hyprland: `windows_list`, `window_focus`, `window_move`, `window_resize`, `window_set`, `window_swap`, `window_close`, `workspace_focus`, `workspace_move` |
 | `tools/context.ts` | `context`: what the user was just doing (windows and titles, Claude sessions, recent files and shell commands), on request only |
 | `session/machine.ts` | The machine section every session opens with (host, running generation, failed services, a pointer to `context`), added to the system prompt by the `prompt.compose` hook in `register.ts`. Machine facts only |
+| `tests/` | `*.test.ts` unit tests and their simulated machine (`fake.ts`), plus `live-windows.sh`, the check on the real desktop |
 
 The model sees each tool as `mcp__claudeos__<name>`, and permission rules use
 the same names (`mcp__claudeos__*` for all of them).
@@ -50,8 +52,9 @@ the same names (`mcp__claudeos__*` for all of them).
    function that returns the text of the answer.
 2. If it is a new file, import its list in `hooks/register.ts` and add it to
    `tools`.
-3. `claude plugin validate plugin`, then try it:
-   `claude --plugin-dir plugin -p "call mcp__claudeos__<name> ..."`.
+3. Add a test for it under `tests/` (see *Testing*).
+4. `claude plugin validate plugin` and `claude plugin test plugin`, then try
+   it: `claude --plugin-dir plugin -p "call mcp__claudeos__<name> ..."`.
 
 One rule of the mod API shapes the code: the engine's `$` may only be used
 spelled out at a call site (`$.process.run(...)`) and cannot be passed to a
@@ -59,6 +62,28 @@ helper. `register.ts` therefore hands each tool a small `Sys` object (run a
 command, sleep, read a file, a few environment variables). A tool that needs
 something more from the engine gets it by adding a member to `Sys` in
 `tools/lib.ts` and filling it in `register.ts`.
+
+## Testing
+
+Three checks, cheapest first. None of them needs a rebuild.
+
+| Check | What it proves | Where it runs |
+|-------|----------------|---------------|
+| `claude plugin validate plugin` | The module loads and type-checks | Locally and in CI |
+| `claude plugin test plugin` | The logic: every `tests/*.test.ts` runs a tool against a simulated machine and asserts on its answer and on the exact commands it would run | Locally and in CI (`plugin-test` in `validate.yml`, on any PR that touches `plugin/`) |
+| `bash plugin/tests/live-windows.sh` | The real compositor takes those commands: a headless session calls each window tool on two throwaway terminals and every raw result is checked, then that focus and the visible workspaces are where they started | Locally only (needs the Hyprland session; uses a little model usage) |
+
+The unit tests need no login and call no model. A tool never touches the
+engine itself, only the `Sys` it is handed, so a test hands it a fake one:
+`fakeSys` in `tests/fake.ts` answers commands with canned output and records
+what was run, and `fakeDesktop` is a small simulated Hyprland on top of it.
+`tests/engine.test.ts` goes through the engine instead, to prove the wiring in
+`hooks/register.ts`.
+
+When a tool misbehaves on the real machine, the fix comes with a test that
+fails without it. The tests name where each such case was found. A test that
+has never been seen to fail proves little: break the line it guards once and
+watch it go red.
 
 ## What comes next, and where it goes
 
