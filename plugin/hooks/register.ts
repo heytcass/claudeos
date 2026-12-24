@@ -13,12 +13,13 @@ import { diagnostics } from '../tools/diagnostics'
 import type { Tool } from '../tools/lib'
 import { machineFacts } from '../session/machine'
 import { pointing } from '../tools/pointing'
+import { windows } from '../tools/windows'
 
 const PLUGIN = 'claudeos'
 
 // Every tool the plugin offers. A new tool set (context, window control, ...)
 // is one more import above and one more spread here.
-const tools: readonly Tool[] = [...diagnostics, ...compositor, ...pointing, ...contextTools]
+const tools: readonly Tool[] = [...diagnostics, ...compositor, ...pointing, ...contextTools, ...windows]
 
 // The machine section, read once per process (see the prompt.compose hook).
 let machine: Promise<string> | undefined

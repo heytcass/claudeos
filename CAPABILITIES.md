@@ -39,6 +39,15 @@ It also opens every session with a short **machine section** in the system promp
 | `spotlight_clear` | Dismiss the current spotlight |
 | `pick_target` | Ask the user to point at something (see *Point at it* below): a pill with the prompt on every monitor, `Super+Shift+P` freezes the monitor they are on, a click or drag returns the window identity and geometry |
 | `context` | What the user was just doing, on request only: open windows with titles (most recently used first), their other Claude sessions, files touched recently and recent shell commands (`include`, `hours`). Nothing about the user's activity is sent at session start; web history and repo state are not offered. Files and commands come from the local recall index (`recall --recent`), so its exclusions and secret patterns apply |
+| `windows_list` | Monitors and every open window: address, class, title, workspace, monitor, state (tiled, floating, fullscreen, focused), size and position. Read-only; use it in place of a screenshot when the question is where a window is |
+| `window_focus` | Focus a window, switching to its workspace. A window is named by address, part of its class or title, or `focused`; an ambiguous name changes nothing and lists the matches (true of every window tool) |
+| `window_move` | Move a window to a `workspace`, a `monitor`, one step in a `direction`, or (floating only) to `x`,`y` on its monitor. `follow` defaults to false, so the user stays where they are |
+| `window_resize` | Resize to `width` x `height` px: exact for a floating window, as near as the layout allows for a tiled one |
+| `window_set` | Set `floating`, `fullscreen` (`off`, `fullscreen`, `maximized`) and `pinned`; only what differs is changed |
+| `window_swap` | Swap the places of two tiled windows |
+| `window_close` | Ask a window to close, as its close button does. If the app holds it open (unsaved work) the answer says so; never forced |
+| `workspace_focus` | Switch to a workspace |
+| `workspace_move` | Move a workspace, with its windows, to another monitor |
 
 **When to use:** Investigating build failures, system issues, disk space, or any diagnostic question. **Proactive:** If the user mentions a build error or system issue, check `failed_services` and `recent_errors` before guessing at the cause. The three `hypr_*`/`quickshell_*` tools run the CLAUDE.md "validate against the running binary" workflow — use them before rebuilding any Hyprland/QML change (session-only; they degrade gracefully in headless lanes).
 
