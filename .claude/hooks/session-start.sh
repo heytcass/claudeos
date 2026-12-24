@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# SessionStart hook — every Claude session in this repo starts OS-aware.
+# SessionStart hook: tells a session in this repo which checkout it is in.
+# (Host, generation and failed services come from the claudeos plugin, for
+# every session on the machine: plugin/session/machine.ts.)
 # stdout is injected as session context.
-echo "Host: $(hostname 2>/dev/null || echo unknown)"
-if [ -r /run/current-system/nixos-version ]; then
-  echo "Booted generation: $(cat /run/current-system/nixos-version)"
-fi
-failed_sys=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd', ' -)
-failed_usr=$(systemctl --user --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd', ' -)
-[ -n "$failed_sys" ] && echo "FAILED system units: $failed_sys"
-[ -n "$failed_usr" ] && echo "FAILED user units: $failed_usr"
 
 # Sessions share nothing but the repo: in the shared checkout (git-dir ==
 # common-dir) every edit and commit collides with other sessions and the
