@@ -11,6 +11,7 @@ import { compositor } from '../tools/compositor'
 import { contextTools } from '../tools/context'
 import { diagnostics } from '../tools/diagnostics'
 import type { Tool } from '../tools/lib'
+import { machineFacts } from '../session/machine'
 import { pointing } from '../tools/pointing'
 
 const PLUGIN = 'claudeos'
@@ -18,6 +19,9 @@ const PLUGIN = 'claudeos'
 // Every tool the plugin offers. A new tool set (context, window control, ...)
 // is one more import above and one more spread here.
 const tools: readonly Tool[] = [...diagnostics, ...compositor, ...pointing, ...contextTools]
+
+// The machine section, read once per process (see the prompt.compose hook).
+let machine: Promise<string> | undefined
 
 const fullName = (tool: Tool): `mcp__${string}__${string}` => `mcp__${PLUGIN}__${tool.name}`
 
@@ -57,6 +61,33 @@ export const register: Register = on => {
       // A tool that throws still answers the model, with the reason, so it
       // can say what went wrong where a bare failure would say nothing.
       return { result: `${tool.name} failed: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  })
+
+  // Every session opens knowing which machine it is on (../session/machine.ts).
+  // The facts are read once, at the first prompt this process composes, and
+  // the same text is answered from then on: a section that changed between
+  // turns would rewrite the prompt cache each time.
+  on('prompt.compose', async ($, e, next) => {
+    const composed = await next(e)
+
+    machine ??= machineFacts({
+      run: (argv, init) => $.process.run(argv, init),
+      sleep: ms => $.clock.sleep(ms),
+      list: path => $.fs.list(path),
+      read: path => $.fs.read(path),
+      env: {
+        HOME: await $.env.get('HOME'),
+        XDG_RUNTIME_DIR: await $.env.get('XDG_RUNTIME_DIR'),
+        CLAUDEOS_DIR: await $.env.get('CLAUDEOS_DIR'),
+      },
+    }).catch(() => '')
+
+    const text = await machine
+    if (text === '') return composed
+
+    return {
+      sections: [...composed.sections, { id: `${PLUGIN}:machine`, text, scope: 'session' }],
     }
   })
 }

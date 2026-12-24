@@ -31,12 +31,13 @@ finds them on PATH and says so plainly when one is missing.
 |------|---------------|
 | `.claude-plugin/plugin.json` | The manifest: name (`claudeos`), version, description |
 | `hooks/hooks.json` | Names the hooks module the engine loads |
-| `hooks/register.ts` | The hooks module. Wiring only: registers every tool and routes each call to its file |
+| `hooks/register.ts` | The hooks module. Wiring only: registers every tool, routes each call to its file, and adds the machine section |
 | `tools/lib.ts` | The shape of a tool, and helpers for running system commands |
 | `tools/diagnostics.ts` | `disk_usage`, `failed_services`, `recent_errors`, `system_status`, `snapshot_list`, `network_status`, `nix_store_size`, `scrub_status` |
 | `tools/compositor.ts` | `hypr_config_check`, `hypr_config_errors`, `quickshell_check` |
 | `tools/pointing.ts` | `spotlight`, `spotlight_clear`, `pick_target` |
 | `tools/context.ts` | `context`: what the user was just doing (windows and titles, Claude sessions, recent files and shell commands), on request only |
+| `session/machine.ts` | The machine section every session opens with (host, running generation, failed services, a pointer to `context`), added to the system prompt by the `prompt.compose` hook in `register.ts`. Machine facts only |
 
 The model sees each tool as `mcp__claudeos__<name>`, and permission rules use
 the same names (`mcp__claudeos__*` for all of them).
@@ -69,9 +70,11 @@ a redesign.
 | **App panels** that replace bar surfaces (what needs me, cards, system health) | A `ui.render` hook on `Pane` in `register.ts` (renamed `register.tsx`), with each panel in its own file under a new `panels/` folder |
 | **Snapshot at session start**, so every session is reversible | The `session.start` hook in `register.ts`, calling a snapshot command that Nix provides (the btrfs and snapper side stays in Nix; only the trigger lives here) |
 
-Decided against (owner, 2026-12-23): giving every session context as it opens.
-What `context` returns leaves the machine as part of the conversation, so it
-is sent only when a session calls the tool.
+Decided against (owner, 2026-12-23): giving every session the user's activity
+as it opens. What `context` returns leaves the machine as part of the
+conversation, so it is sent only when a session calls the tool. What every
+session does open with is `session/machine.ts`: facts about the machine, none
+about the user. Anything added there must pass that test.
 
 Skills, agents and command hooks that should follow the user into every
 session (not only this repo) can move here too: a plugin also loads `skills/`,

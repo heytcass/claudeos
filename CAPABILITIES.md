@@ -20,6 +20,8 @@ ClaudeOS's own Claude integration lives in `plugin/`, a Claude plugin that `home
 
 Its tools are named `mcp__claudeos__<tool>` (allow them all with `mcp__claudeos__*`). Until 2026-12-23 they were the Nix-built `system-health` MCP server (`mcp__system-health__*`), registered only for this repo.
 
+It also opens every session with a short **machine section** in the system prompt (`plugin/session/machine.ts`): the host, the running generation, any failed system or user services, and a pointer to the `context` tool. Machine facts only: nothing about what the user is doing is sent unless a session calls `context`.
+
 | Tool | Purpose |
 |------|---------|
 | `disk_usage` | BTRFS filesystem usage and free space |
@@ -36,7 +38,7 @@ Its tools are named `mcp__claudeos__<tool>` (allow them all with `mcp__claudeos_
 | `spotlight` | Point at a window or rectangle on screen (see *Spotlight* below): window by class/address, or a monitor-relative rectangle; a window miss lists the visible windows |
 | `spotlight_clear` | Dismiss the current spotlight |
 | `pick_target` | Ask the user to point at something (see *Point at it* below): a pill with the prompt on every monitor, `Super+Shift+P` freezes the monitor they are on, a click or drag returns the window identity and geometry |
-| `context` | What the user was just doing, on request only: open windows with titles (most recently used first), their other Claude sessions, files touched recently and recent shell commands (`include`, `hours`). Nothing is sent at session start; web history and repo state are not offered. Files and commands come from the local recall index (`recall --recent`), so its exclusions and secret patterns apply |
+| `context` | What the user was just doing, on request only: open windows with titles (most recently used first), their other Claude sessions, files touched recently and recent shell commands (`include`, `hours`). Nothing about the user's activity is sent at session start; web history and repo state are not offered. Files and commands come from the local recall index (`recall --recent`), so its exclusions and secret patterns apply |
 
 **When to use:** Investigating build failures, system issues, disk space, or any diagnostic question. **Proactive:** If the user mentions a build error or system issue, check `failed_services` and `recent_errors` before guessing at the cause. The three `hypr_*`/`quickshell_*` tools run the CLAUDE.md "validate against the running binary" workflow — use them before rebuilding any Hyprland/QML change (session-only; they degrade gracefully in headless lanes).
 
@@ -65,7 +67,7 @@ Repo-tracked Claude Code hooks (`.claude/settings.json` + `.claude/hooks/`) — 
 
 | Hook | Trigger | What it does |
 |------|---------|-------------|
-| `session-start.sh` | SessionStart | Injects OS awareness: hostname, booted generation, any failed system/user units |
+| `session-start.sh` | SessionStart | Says which checkout the session is in: the shared checkout (read only, move to a worktree before editing) or a worktree (finish with `claudeos-land`). Host, generation and failed services now come from the claudeos plugin, in every session |
 | `post-edit-check.sh` | PostToolUse (Edit\|Write) | Auto-formats touched `.nix` files with nixfmt and runs `nix-instantiate --parse`; parse errors are fed straight back into the agent's context. For bar QML (`home/quickshell/*.qml`) it hands off to `qml-lint.sh`: qmllint from Quickshell's own closure, run on the edited file and on its HEAD version, reporting only findings the edit introduced (misspelled `Theme`/`Motion` members, unknown properties and types, syntax errors) |
 | `pre-commit-gate.sh` | PreToolUse (Bash) | Denies `git commit` when staged `.nix` changes fail `nix flake check --no-build` — "never commit untested NixOS changes", enforced |
 

@@ -3,7 +3,7 @@
 // lately and their recent shell commands.
 //
 // Nothing here is sent anywhere until a session calls the tool (owner
-// decision, 2026-12-23): there is no session-start hook, because what this
+// decision, 2026-12-23): no hook sends any of it as a session opens, because what this
 // returns leaves the machine as part of the conversation. Web history and
 // repository state are deliberately not offered.
 //
