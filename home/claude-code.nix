@@ -96,7 +96,7 @@ let
   '';
 
   # Claude Code → bar hook. Since 2026-11-08 this carries ONE signal, the
-  # "blocked on you" twinkle: the bar's Sonic plays it when a session asks a
+  # "blocked on you" hello: the bar's Sonic plays it when a session asks a
   # question or waits on a permission. Everything else the bar wants to know
   # about interactive sessions — which exist, their titles, busy or idle — it
   # reads from the files the app already publishes (~/.claude/sessions/
@@ -210,7 +210,7 @@ in
   # command) is merged into the live file once, the first activation that
   # knows it, and recorded in a stamp file. A hook added to agentHooks later
   # therefore still reaches machines whose settings.json already has hooks
-  # (the old whole-key seed skipped them — the waiting twinkle never fired,
+  # (the old whole-key seed skipped them — the waiting sound never fired,
   # 2026-10-28), while one the user deletes stays deleted and their own hooks
   # are never touched: the live file keeps owning it (two-ring rule).
   # Tolerant of malformed JSON: a failed merge must never abort the whole HM

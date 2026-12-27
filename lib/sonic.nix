@@ -1,28 +1,28 @@
-# lib/sonic.nix — the sonic palette: the system's earcons, synthesised at build
+# lib/sonic.nix — the sonic palette: the system's earcons, synthesized at build
 # time from the same two sources as everything else it looks and moves like.
 #
 # The audio twin of the palette (lib/quickshell-theme.nix) and the motion
 # language (lib/theme.nix `motion`):
 #
-#   · pitch    — each base16 accent's HUE is quantised onto a major pentatonic
-#                ladder (two octaves above A3). Pentatonic means any two
-#                earcons that overlap are consonant, whatever the scheme.
-#   · register — a light scheme (base00 lightness > ½) sits a fourth higher.
-#   · timing   — note lengths, entry staggers and the chime's swell are the
-#                motion tokens (instant / quick / standard / emphasis / breathe).
-#   · glide    — a gesture that moves in pitch (agent start/finish) moves along
-#                a motion CURVE: the same cubic-bezier the windows and the bar
-#                animate with, so the rise overshoots and settles like they do.
+#   · pitch    — each base16 accent's HUE is quantized onto a major pentatonic
+#                ladder rooted at G3. Pentatonic means any two earcons that
+#                overlap are consonant, whatever the scheme.
+#   · register — melodies sit in the ladder's second octave (G4 up), the middle
+#                of the piano, where the voice is fullest. A light scheme
+#                (base00 lightness > ½) sits a fourth higher.
+#   · timing   — note lengths and the gaps between strikes are the motion
+#                tokens (instant / quick / standard / emphasis / breathe).
 #
 # Change the Stylix scheme or a motion token and every earcon re-tunes on the
-# next rebuild. Nothing is synthesised at runtime: the output is a directory of
+# next rebuild. Nothing is synthesized at runtime: the output is a directory of
 # WAVs, copied into the Quickshell config as `sounds/` (home/hyprland.nix) and
 # played by Sonic.qml through pw-play.
 #
-# Timbre ("soft glass", chosen 2026-10-27): a sine plus a quiet octave
-# harmonic, an eased attack, then an exponential decay over the whole note.
-# Nix decides every number; pkgs/sonic-synth (Rust, fundsp) only renders the
-# JSON spec built here.
+# Voice: a soft felt piano (2026-12-27; "soft glass" before that). A struck
+# string can't slide in pitch or swell, so every gesture is said with strikes:
+# two notes for a rise or a fall, a roll that gets firmer for a swell. This file
+# is the score and decides every number in it; pkgs/sonic-synth (Rust) is the
+# instrument and holds the tone color, which is the same for every note.
 {
   pkgs,
   lib,
@@ -78,152 +78,141 @@ let
     7
     9
   ];
-  # Ladder degree (0..10, i.e. two octaves plus the top root) → semitones.
+  # Ladder degree (0 = the root, 5 = an octave up, …) → semitones.
   degreeSemis = n: 12 * (n / 5) + builtins.elemAt pentatonic (lib.mod n 5);
-  # A colour's degree: its hue around the wheel, spread over the 10 steps.
-  degreeOf = hex: lib.mod (round (hue hex / 36.0)) 10;
-  pitchOf = hex: degreeSemis (degreeOf hex);
+  # A color's place in the ladder's five-note octave: its hue around the wheel,
+  # in ten steps, folded into one octave so no scheme leaves the piano's middle.
+  stepOf = hex: lib.mod (round (hue hex / 36.0)) 5;
 
-  rootHz = if lightness colors.base00 > 0.5 then 293.66 else 220.0; # D4 / A3
+  rootHz = if lightness colors.base00 > 0.5 then 261.63 else 196.0; # C4 / G3
 
-  home = pitchOf colors.base0D; # Theme.accent — the system's own voice
-  alarm = pitchOf colors.base08; # Theme.urgent
+  homeDegree = 5 + stepOf colors.base0D; # Theme.accent — the system's own voice
+  home = degreeSemis homeDegree;
+  alarm = degreeSemis (5 + stepOf colors.base08); # Theme.urgent
 
   # ---- the earcons --------------------------------------------------------
-  # A note: semitones above the root, entry time, length (s), octave-harmonic
-  # gain, attack (s) and the motion curve that shapes it. An optional glide
-  # moves the pitch from `semis` to `to` over `glide` seconds along `curve`.
-  # A sound: notes + a peak level in dBFS (each WAV is normalised to it, so
-  # loudness is set here, not by how many notes overlap).
+  # A note: semitones above the root, when it is struck, how long until the
+  # damper stops it (s), how hard it is struck, and how long it rings (1 = the
+  # piano's own; it scales every overtone's decay alike).
+  # A sound: notes + how loud it is to the ear in dB (pkgs/sonic-synth
+  # `ear_loudness`), so loudness is set here, not by register or overlap.
   note =
     {
       semis,
       start ? 0.0,
       dur,
-      harm ? 0.3,
-      attack ? sec d.instant / 6,
-      attackCurve ? "standard",
-      to ? null,
-      glide ? null,
-      curve ? null,
+      level ? 1.0,
+      ring ? 1.0,
     }:
     {
       inherit
         semis
         start
         dur
-        harm
-        attack
-        to
-        glide
-        curve
+        level
+        ring
         ;
-      attack_curve = attackCurve;
     };
+
+  # Two strikes, the first still sounding under the second. The gap is one and
+  # a half `instant`s: close enough to be one gesture, far enough to hear which
+  # way it went.
+  gap = 1.5 * sec d.instant;
+  gesture = from: to: {
+    loudness = -20;
+    notes = [
+      (note {
+        semis = from;
+        dur = gap + sec (d.emphasis + d.quick);
+        level = 0.78;
+      })
+      (note {
+        semis = to;
+        start = gap;
+        dur = sec (d.emphasis + d.quick);
+      })
+    ];
+  };
 
   sounds = {
-    # Rise: one tone gliding home → its fifth along `emphasized`, so it
-    # overshoots and settles like a window opening. Fall: fifth → home along
-    # `standard`, decelerating into place — arriving, not leaving.
-    agent-start = {
-      level = -6;
-      notes = [
-        (note {
-          semis = home;
-          to = home + 7;
-          glide = sec d.standard;
-          curve = "emphasized";
-          dur = sec (d.emphasis + d.quick);
-        })
-      ];
-    };
-    agent-finish = {
-      level = -6;
-      notes = [
-        (note {
-          semis = home + 7;
-          to = home;
-          glide = sec d.standard;
-          curve = "standard";
-          dur = sec (d.emphasis + d.quick);
-        })
-      ];
-    };
+    # Rise: home, then its fifth — something opened. Fall: the fifth, then
+    # home — it arrived.
+    agent-start = gesture home (home + 7);
+    agent-finish = gesture (home + 7) home;
 
-    # Waiting ("hello", chosen 2026-10-28): an agent is blocked on you. Three
-    # sparkle notes run up the ladder from home's octave an `instant` apart,
-    # then a bright ping lands two octaves above home — a greeting, not a
-    # glide, so it can't be mistaken for the rise or the fall.
+    # Waiting ("hello"): an agent is blocked on you. Three quick notes run up
+    # the ladder from home an `instant` apart, each a little firmer, then one
+    # rings out a sixth above home. It stops short of the octave, so it sounds
+    # like a question, and four notes can't be mistaken for the rise's two.
     agent-waiting = {
-      level = -6;
+      loudness = -18;
       notes =
         lib.imap0
           (
-            i: k:
+            i: level:
             note {
-              semis = degreeSemis (degreeOf colors.base0D + k);
-              start = i * sec d.instant * 0.6;
-              dur = sec d.standard;
-              harm = 0.5;
-              attack = 0.003;
+              semis = degreeSemis (homeDegree + i);
+              start = i * sec d.instant;
+              dur = sec d.emphasis;
+              inherit level;
             }
           )
           [
-            5
-            6
-            7
+            0.6
+            0.65
+            0.75
           ]
         ++ [
           (note {
-            semis = home + 24;
-            start = sec d.quick * 1.5;
+            semis = home + 9;
+            start = 2 * sec d.quick;
             dur = sec (d.emphasis + d.quick);
-            harm = 0.45;
-            attack = 0.004;
+            ring = 1.2;
           })
         ];
     };
 
-    # Notifications: one pitch (home, an octave up), timbre by urgency.
+    # Notifications: one note, home. Urgency is the hand, not the pitch: low is
+    # soft and damped early, normal is let ring.
     notif-low = {
-      level = -16;
+      loudness = -28;
       notes = [
         (note {
-          semis = home + 12;
+          semis = home;
           dur = sec d.standard;
-          harm = 0.0;
+          ring = 0.6;
         })
       ];
     };
     notif-normal = {
-      level = -9;
+      loudness = -23;
       notes = [
         (note {
-          semis = home + 12;
-          dur = sec d.standard;
+          semis = home;
+          dur = sec d.emphasis;
         })
       ];
     };
-    # Critical: the urgent colour's pitch with its minor third, struck twice.
+    # Critical: the urgent color's pitch with its minor third, struck twice.
+    # The one sound that leaves the ladder, so it is the one that sounds wrong.
     notif-critical = {
-      level = -4;
+      loudness = -19;
       notes =
         lib.concatMap
           (
-            t:
+            start:
             map
               (
-                s:
+                semis:
                 note {
-                  semis = s;
-                  start = t;
+                  inherit semis start;
                   dur = sec d.standard;
-                  harm = 0.4;
+                  ring = 0.8;
                 }
               )
               [
-                (alarm + 12)
-                (alarm + 15)
+                alarm
+                (alarm + 3)
               ]
           )
           [
@@ -232,48 +221,52 @@ let
           ];
     };
 
-    # Login: a three-note pentatonic chord from three palette hues, entering
-    # a `quick` apart, each swelling in along the `breathe` curve over an
-    # `emphasis` — the spark's breath.
-    login = {
-      level = -6;
-      notes =
-        lib.imap0
-          (
-            i: s:
-            note {
-              semis = s;
-              start = i * sec d.quick;
-              dur = sec d.breathe;
-              harm = 0.25;
-              attack = sec d.emphasis;
-              attackCurve = "breathe";
-            }
-          )
-          (
-            lib.sort (a: b: a < b) (
-              map pitchOf [
-                colors.base0D
-                colors.base0B
-                colors.base0E
-              ]
-            )
-          );
-    };
+    # Login: three palette hues as an open chord, rolled upward a `quick` apart,
+    # each struck firmer than the last. The lowest drops to the bottom octave
+    # as the bass, with its fifth, and all of it rings together until a
+    # `breathe` after the last strike.
+    login =
+      let
+        steps = lib.sort (a: b: a < b) (
+          map stepOf [
+            colors.base0D
+            colors.base0B
+            colors.base0E
+          ]
+        );
+        bass = degreeSemis (builtins.head steps);
+        roll =
+          semis: i: level:
+          note {
+            inherit semis level;
+            start = i * sec d.quick;
+            dur = sec (d.breathe + (2 - i) * d.quick);
+            ring = 1.9;
+          };
+      in
+      {
+        loudness = -20;
+        notes = [
+          (roll bass 0 0.6)
+          (roll (bass + 7) 0 0.45)
+          (roll (degreeSemis (5 + builtins.elemAt steps 1)) 1 0.8)
+          (roll (degreeSemis (5 + builtins.elemAt steps 2)) 2 1.0)
+        ];
+      };
   }
   # Level ticks for the OSD: tick-0 … tick-10 climb the ladder, so the pitch
-  # IS the level. An `instant` long, with a near-zero attack — a detent.
+  # IS the level. The same piano note, stopped by the damper after an `instant`.
+  # Low levels are a touch quieter too, which keeps the bass notes from thumping.
   // lib.listToAttrs (
     map (i: {
       name = "tick-${toString i}";
       value = {
-        level = -14;
+        loudness = -34 + 0.3 * i;
         notes = [
           (note {
-            semis = degreeSemis i + 12;
+            semis = degreeSemis i;
             dur = sec d.instant;
-            harm = 0.2;
-            attack = 0.003;
+            ring = 0.35;
           })
         ];
       };
@@ -284,9 +277,7 @@ let
   spec = builtins.toJSON {
     sample_rate = 48000;
     root_hz = rootHz;
-    decay_db = -48; # where a note's tail ends, below its peak
-    tail = 0.05; # silence after the last note, so playback never clips it
-    inherit (motion) curves;
+    tail = 0.05; # the room's last breath after the damper
     inherit sounds;
   };
   synth = pkgs.callPackage ../pkgs/sonic-synth { };
