@@ -22,45 +22,49 @@ doctrine that already exists rather than adding a new one:
 
 ### Character (decided)
 
-Soft glass: a sine with a quiet octave harmonic and a bell-like exponential
-decay. Short, low, never a melody longer than three notes. The bar is the
-system's one quiet voice, and sound follows the same rule.
+A soft felt piano: two strings a hair out of tune, five overtones that each
+fade faster than the one below, a muffled hammer thump and a little room. Every
+sound is played on it with the same tone color, so they all belong together.
+Short, low, never more than a few notes. The bar is the system's one quiet
+voice, and sound follows the same rule.
+
+*Revised 2026-12-27.* The first voice was "soft glass": a sine with a quiet
+octave harmonic, pitch glides and swells. A struck string can do neither, so
+the gestures below are now said with strikes.
 
 ### Derivation: nothing hand-tuned
 
 | Sound property | Source in `lib/theme.nix` |
 |---|---|
-| Pitch set | The base16 accent hues (`base08`–`base0F`), each hue angle quantised onto a **major pentatonic** scale rooted at A3. Pentatonic means any two earcons played over each other are consonant. |
-| Root / register | The palette's lightness: a lighter scheme sits higher (± a fourth). |
-| Attack | A sixth of `instant` (15 ms), eased by `curves.standard`; the chime swells over `emphasis` along `curves.breathe` |
-| Body / decay | `instant` for ticks, `standard` (280 ms) for notifications, `emphasis` + `quick` for the agent gestures |
-| Pitch glides | Over `standard`: `curves.emphasized` for the rise (agent start), so it overshoots and settles like a window opening; `curves.standard` for the fall (agent finish), which decelerates into place. `exit` was the first idea, but it accelerates away, and finishing is an arrival. |
+| Pitch set | The base16 accent hues (`base08`–`base0F`), each hue angle quantised onto a **major pentatonic** scale rooted at G3, folded into the ladder's second octave (G4 up), the middle of the piano. Pentatonic means any two earcons played over each other are consonant. |
+| Root / register | The palette's lightness: a lighter scheme sits higher (a fourth up). |
+| Tone color, attack | Fixed, in `pkgs/sonic-synth`: they are the instrument, not the tune. A note may only be struck softer, damped sooner, or left to ring (`ring` scales every overtone alike). |
+| Note lengths | `instant` for ticks, `standard` (280 ms) or `emphasis` for notifications, `emphasis` + `quick` for the agent gestures |
+| Gaps between strikes | One and a half `instant`s for the rise and fall, an `instant` for the hello's run, a `quick` for the login roll |
+| Loudness | Set per sound in dB as the ear hears it, so register and overlap don't make one sound jump out |
 | Chime length | `breathe` (1400 ms), the same half-cycle as the Plymouth spark's breath |
 
 Change the Stylix scheme or a motion token, rebuild, and every earcon moves
 with it. Every musical number is decided in Nix at eval time: `lib/sonic.nix`
-builds a JSON spec (pitches, timings, the motion curves verbatim). A small
-in-repo Rust program, `pkgs/sonic-synth` (fundsp 0.23, `std` feature only),
-renders the spec to WAVs at build time. Nothing is synthesised at runtime.
+builds a JSON spec (pitches, timings, how hard, how loud). A small
+in-repo Rust program, `pkgs/sonic-synth`, renders the spec to WAVs at build
+time. Nothing is synthesised at runtime.
 
-Why fundsp rather than sox: sox has no curve-shaped pitch sweep, so a glide
-could only be faked as two staggered notes. fundsp drives the oscillator from a
-control envelope, so the pitch follows the very cubic-bezier that Hyprland and
-the bar animate with, with continuous phase. Amplitude is applied per sample
-afterwards, because fundsp's control envelope samples every ~2 ms, too coarse
-for a 3 ms tick attack. The envelope's jitter hash defaults to 0, so renders are
-deterministic.
+The renderer sums the overtones itself, sample by sample, and uses fundsp only to
+write the WAVs. (It was chosen over sox for curve-shaped pitch glides, which the
+piano no longer has.) The hammer and room noise come from fixed seeds, so renders
+are deterministic. A sound whose peak would pass −1 dBFS fails the build.
 
 ### Moments (decided)
 
 | Event | Sound | Trigger |
 |---|---|---|
-| Agent start | One tone gliding home (the accent's pitch) → its fifth along `emphasized` | Any agent (a Claude session turn, an automation, a rebuild) joins `Agent.agents`, debounced by `quick` (per agent since 2026-10-28: with parallel sessions the machine is rarely idle) |
-| Agent finish | One tone gliding fifth → home along `standard` | Any agent leaves `Agent.agents` ("a reply is ready"); wins over a simultaneous start |
-| Agent waiting ("hello", added 2026-10-28) | Three sparkle notes up the ladder from home's octave, an `instant` apart, then a ping two octaves above home | A Claude session is blocked on you mid-turn: `PreToolUse:AskUserQuestion`, or a permission/elicitation dialog unanswered for 6 s (`Notification`). The hook calls `qs ipc call sonic waiting`; same quiet rules as start/finish; repeats within a `breathe` collapse |
-| Notification | One note. Timbre by urgency: low is the pure sine, quietest; normal adds the octave; critical adds a minor-third pair, played twice | `Notifications.posted`, **only** for the toast and peek routes. Quiet and ledger routes are silent by definition. |
-| Volume / brightness | An `instant` tick. Pitch is chosen from 11 pre-rendered steps by the level (0 % = lowest) | `Osd.shown` |
-| Login chime | Three-note pentatonic chord, swelling over `breathe` | Session start: once per login, from `Sonic.qml`, when the default sink is ready |
+| Agent start | Two notes rising: home (the accent's pitch), then its fifth, the first still ringing under the second | Any agent (a Claude session turn, an automation, a rebuild) joins `Agent.agents`, debounced by `quick` (per agent since 2026-10-28: with parallel sessions the machine is rarely idle) |
+| Agent finish | The same two notes falling: fifth, then home | Any agent leaves `Agent.agents` ("a reply is ready"); wins over a simultaneous start |
+| Agent waiting ("hello", added 2026-10-28) | Three quick notes up the ladder from home, an `instant` apart, then one a sixth above home left ringing, open like a question | A Claude session is blocked on you mid-turn: `PreToolUse:AskUserQuestion`, or a permission/elicitation dialog unanswered for 6 s (`Notification`). The hook calls `qs ipc call sonic waiting`; same quiet rules as start/finish; repeats within a `breathe` collapse |
+| Notification | One note, home. Urgency by the hand: low is softest and damped early; normal rings; critical is the urgent color's pitch with its minor third, struck twice | `Notifications.posted`, **only** for the toast and peek routes. Quiet and ledger routes are silent by definition. |
+| Volume / brightness | An `instant` tick. A damped note, pitch chosen from 11 pre-rendered steps by the level (0 % = lowest, and a little quieter) | `Osd.shown` |
+| Login chime | The three palette notes as an open chord over a bass fifth, rolled upward a `quick` apart, each struck firmer, then ringing for a `breathe` | Session start: once per login, from `Sonic.qml`, when the default sink is ready |
 
 The login chime is not played during Plymouth: the initrd has no Pipewire.
 It plays at session start instead, which is the first moment sound can exist.
@@ -99,8 +103,8 @@ Both open checks came back fine: `pw-play --media-role` exists, and the `quick`
 debounce went in anyway, because `Agent.active` is a 2.5 s poll and a flap costs
 a rise and a fall back to back.
 
-- `lib/sonic.nix` (new): palette → pitches, motion → timings and curves; the
-  JSON spec; a `runCommand` that renders it.
+- `lib/sonic.nix` (new): palette → pitches, motion → timings; the JSON
+  spec; a `runCommand` that renders it.
 - `pkgs/sonic-synth/` (new): the Rust renderer (`default.nix`,
   `Cargo.toml`/`Cargo.lock`, `src/main.rs`).
 - `home/hyprland.nix`: copy the sounds into the Quickshell config. (The
@@ -115,8 +119,8 @@ a rise and a fall back to back.
 cause wasn't a race (a cold Pipewire start links the stream within 200 ms). It
 was volume: WirePlumber restores the speaker at login to about 12 %, roughly
 −54 dB on its cubic scale. That volume is the codec's *hardware* mixer, and the
-WAV peaks at −6 dBFS, so stream gain can't make it up without clipping.
-`Sonic.qml` now owns the chime. A marker dir in `$XDG_RUNTIME_DIR` (tmpfs,
+WAV peaked at −6 dBFS (about −9.5 since the piano), so stream gain can't make
+it up without clipping. `Sonic.qml` now owns the chime. A marker dir in `$XDG_RUNTIME_DIR` (tmpfs,
 emptied at logout) keeps it to once per login, so a bar restart still never
 chimes. It waits for the default sink to be ready, lifts the sink to a 0.4
 floor if it sits lower, and restores it when `pw-play` exits, unless the user

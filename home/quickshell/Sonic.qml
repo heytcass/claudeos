@@ -11,7 +11,7 @@ pragma Singleton
 //   · agent start/finish — an id joining/leaving the working set (Agent.agents, the headless
 //                          lanes, plus Sessions.busyIds, the busy Claude sessions), debounced
 //                          by Motion.quick so a flap never plays rise+fall back to back
-//   · agent waiting      — the "hello" twinkle, via IPC from the Claude Code
+//   · agent waiting      — the "hello", four quick notes, via IPC from the Claude Code
 //                          hook when a session is blocked on you
 //   · notifications      — notify(urgency), called by Notifications.qml for
 //                          the routes that reach a live surface (toast, peek)
@@ -83,7 +83,7 @@ Singleton {
     // "Blocked on you": the Claude Code hook calls `qs ipc call sonic waiting`
     // when a session asks a question or waits on a permission. Same quiet
     // rules as the rise and fall. One question can fire both of its triggers,
-    // so repeats within a `breathe` are one twinkle.
+    // so repeats within a `breathe` are one hello.
     property double lastWaiting: 0
     IpcHandler {
         target: "sonic"
@@ -119,9 +119,9 @@ Singleton {
     //
     // The speaker volume is a hardware mixer and WirePlumber restores it at
     // login, often low enough (~12%, about -54 dB) to swallow the chime. The
-    // WAV peaks at -6 dBFS, so the stream has no gain to make that up with;
-    // instead the sink is lifted to `chimeFloor` for the chime and put back
-    // when pw-play exits. Muted stays muted.
+    // WAV peaks near -9.5 dBFS, so the stream has nowhere near enough gain to
+    // make that up; instead the sink is lifted to `chimeFloor` for the chime
+    // and put back when pw-play exits. Muted stays muted.
     readonly property real chimeFloor: 0.4
     property bool chimeClaimed: false
     property real chimeRestore: -1
