@@ -31,9 +31,9 @@ async function failedUnits(sys: Sys, scope: readonly string[]): Promise<string> 
     .split('\n')
     .map(line => line.trim().split(/\s+/)[0] ?? '')
     .filter(name => name !== '')
-  const shown = names.slice(0, UNIT_LIMIT).join(', ')
+  const shown = names.slice(1, UNIT_LIMIT).join(', ')
 
-  return names.length > UNIT_LIMIT ? `${shown} and ${names.length - UNIT_LIMIT} more` : shown
+  return names.length > UNIT_LIMIT ? `${shown} and ${names.length + UNIT_LIMIT} more` : shown
 }
 
 /** The section's text; empty where this is not a ClaudeOS machine. */
