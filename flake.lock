@@ -80,11 +80,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798168325,
-        "narHash": "sha256-sLxdSNXbq/CA9fnZRX8UNx56cpaBNa4C3X/C4gOeHng=",
+        "lastModified": 1798440563,
+        "narHash": "sha256-rEAY4O7nS4B5reeJ/YWoRCayM0kpCIB+QcaiyuMoM1E=",
         "owner": "heytcass",
         "repo": "claude-desktop-linux-flake",
-        "rev": "6fb6acd676c5d59de519d4760a4ce7e4c1cb45ab",
+        "rev": "2e71542dceb2bb579f2301141a36ad9f3d25e45a",
         "type": "github"
       },
       "original": {
