@@ -332,12 +332,6 @@
       # wrapper (cli-tools.nix) to materialize it only in the consuming
       # process. gh's keyring stays the single source of truth.
 
-      # UniFi MCP server credential — .mcp.json expands ''${UNIFI_API_KEY} from the
-      # environment instead of hardcoding the key in a tracked file
-      if test -r /run/secrets/unifi_api_key
-        set -gx UNIFI_API_KEY (cat /run/secrets/unifi_api_key)
-      end
-
       # Themed man pages via batman (bat-extras, uses Stylix terminal palette)
 
       # Daily brief on first shell (the one thing — no spec-sheet fetch above

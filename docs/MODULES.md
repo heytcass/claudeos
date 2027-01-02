@@ -496,7 +496,7 @@ Fish shell configuration.
 **Interactive init:**
 - Disables greeting
 - Adds `~/.local/bin` to PATH (for Claude Code CLI)
-- Exports `UNIFI_API_KEY` from `/run/secrets/unifi_api_key` (when present, for the UniFi MCP server). The GitHub token is deliberately NOT exported globally -- use the `with-github-token` wrapper (`home/shell/cli-tools.nix`) to materialize it per-process
+- Exports no credentials: the UniFi MCP server reads `/run/secrets/unifi_api_key` itself (`.mcp.json`), and the GitHub token is deliberately NOT exported globally -- use the `with-github-token` wrapper (`home/shell/cli-tools.nix`) to materialize it per-process
 - Shows the daily brief on first shell in a terminal (tracked via `CLAUDEOS_BRIEF_SHOWN` env var) -- deliberately the only first-shell output; the macchina system fetch was dropped per the proactivity doctrine (no spec-sheet feed above the brief)
 
 `EDITOR` and `VISUAL` are set to `code --wait` in `home/default.nix` (session variables, so `git commit`/`sops` block until the editor closes).
