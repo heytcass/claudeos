@@ -879,8 +879,7 @@ in
         # absent under Lua — an unmodified key stands alone.
         (mkBind "Print" (mkGlobal "quickshell:regionshot"))
         # Shift+Print: the old instant grab — whole screen straight to a file,
-        # grim only, no Claude hand-off (contrast with the summon's "screenshot" /
-        # "screenshot terminal" actions in lib/keybindings.nix, which analyze it).
+        # grim only, no Claude hand-off.
         (mkBind "SHIFT + Print" (
           mkExec "grim \"$HOME/Pictures/Screenshot_$(date +%Y%m%d-%H%M%S).png\" && notify-send 'Screenshot saved' \"$HOME/Pictures\""
         ))

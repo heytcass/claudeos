@@ -7,7 +7,6 @@
     fd # Fast find alternative
     jq # JSON processor
     yq-go # jq for YAML (sops secrets, GitHub workflows)
-    btop # System monitor
     ouch # Universal archive extractor/compressor
     dust # du replacement (replaces the hand-rolled findbig function)
     sd # Simpler sed for find-and-replace
@@ -109,22 +108,6 @@
     };
   };
 
-  # yazi - TUI file manager configuration
-  programs.yazi = {
-    enable = true;
-    enableFishIntegration = true;
-    shellWrapperName = "y"; # New default in 26.05 (was "yy")
-
-    settings = {
-      # yazi 25.x renamed the [manager] section to [mgr]
-      mgr = {
-        show_hidden = false;
-        sort_by = "natural";
-        sort_dir_first = true;
-      };
-    };
-  };
-
   # carapace - Multi-shell completion engine
   programs.carapace = {
     enable = true;
@@ -140,9 +123,6 @@
     };
     gitCredentialHelper.enable = true;
   };
-
-  # lazygit - TUI git client
-  programs.lazygit.enable = true;
 
   # direnv - Per-project environment management with nix-direnv
   programs.direnv = {

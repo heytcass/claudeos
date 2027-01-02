@@ -155,10 +155,10 @@ Timezone, locale, and keyboard.
 System packages, hardware, and kernel tuning.
 
 **Packages:**
-- Basic: `vim`, `micro`, `wget`, `curl`, `htop`, `tree`, `file`, `unzip`, `zip`, `pciutils`, `usbutils`
+- Basic: `vim`, `wget`, `curl`, `htop`, `tree`, `file`, `unzip`, `zip`, `pciutils`, `usbutils`
 - Network: `dig`, `traceroute`
 - Nix dev: `nixfmt`, `statix`, `deadnix`, `nixd` (flake-aware Nix LSP; replaced unmaintained `nil`), `nvd` (closure diffs), `nix-output-monitor` (nom)
-- Scripts: `claude-quick` (Super+C), `claude-ask-desktop` (summon `ask`; zenity prompt when run bare), `claude-screenshot` (summon `screenshot`), `claude-screenshot-interactive` (summon `screenshot terminal`) — actions in the registry `lib/keybindings.nix`, which generates the Hyprland binds (`home/hyprland.nix`) and the summon's list (Super+Space, `home/quickshell/Summon.qml`)
+- Scripts: `claude-quick` (Super+C), `claude-ask-desktop` (summon `ask`; zenity prompt when run bare) — actions in the registry `lib/keybindings.nix`, which generates the Hyprland binds (`home/hyprland.nix`) and the summon's list (Super+Space, `home/quickshell/Summon.qml`)
 - `supabase-cli` (Open Brain deployments)
 
 **System configuration:**
@@ -382,7 +382,7 @@ Root home-manager module.
 - `EDITOR`/`VISUAL` = `code --wait` (session variables, so `git commit`/`sops` block until the editor closes)
 - **Default applications (mimeApps):** PDFs → zathura, images → Loupe (`org.gnome.Loupe`, GNOME's GTK4/Rust viewer -- replaced imv, an unmaintained Niri-era leftover that rendered undecorated on Mutter), archives → File Roller, directories → Nautilus (GNOME Files)
 - `programs.home-manager.enable = true`
-- **Hidden desktop entries** (user-level): `yazi`, `code-url-handler`, `kvantummanager`, `qt5ct`, `qt6ct`
+- **Hidden desktop entries** (user-level): `code-url-handler`, `kvantummanager`, `qt5ct`, `qt6ct`
 
 ### home/git.nix
 
@@ -525,7 +525,7 @@ Starship prompt with Fish integration.
 
 Modern CLI tool replacements.
 
-**Packages (direct install):** `ripgrep`, `fd`, `jq`, `btop`, `ouch`, `bun`, and `uutils-coreutils-noprefix` at `lib.hiPrio` -- the two-ring pattern applied to coreutils: system scripts keep GNU coreutils, the interactive user PATH gets the Rust uutils
+**Packages (direct install):** `ripgrep`, `fd`, `jq`, `ouch`, `bun`, and `uutils-coreutils-noprefix` at `lib.hiPrio` -- the two-ring pattern applied to coreutils: system scripts keep GNU coreutils, the interactive user PATH gets the Rust uutils
 
 **`with-github-token` wrapper:** inline `writeShellScriptBin` that runs `GITHUB_PERSONAL_ACCESS_TOKEN="$(gh auth token)" exec "$@"` -- materializes the GitHub token only in the consuming process instead of exporting it into every shell; gh's keyring stays the single source of truth. Usage: `with-github-token <command...>`
 
@@ -535,10 +535,8 @@ Modern CLI tool replacements.
 - **bat:** style `numbers,changes,header`, pager `less -FR`, extras: `batdiff`, `batman`, `batgrep`, `batwatch`
 - **fzf:** Fish integration disabled (handled by `fzf.fish` plugin), uses `fd` for file/directory search, `bat` for file preview, `eza --tree` for directory preview
 - **atuin:** Fish integration enabled, local-only by decision (`auto_sync = false`, sync deliberately not used), compact style, fuzzy search, global filter, preview enabled, inline height 20
-- **yazi:** Fish integration enabled, hidden files off, natural sort, directories first
 - **carapace:** multi-shell completion engine, Fish integration enabled
 - **gh:** GitHub CLI -- SSH git protocol, `gitCredentialHelper.enable = true` (sole home of `programs.gh`; `home/git.nix` defers to it)
-- **lazygit:** TUI git client
 - **direnv:** enabled with `nix-direnv`
 
 ---

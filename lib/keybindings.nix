@@ -45,20 +45,6 @@
     summon = false;
   }
   {
-    name = "Screenshot analysis";
-    command = "claude-screenshot";
-    help = "Screenshot analysis — Claude reads your screen, notifies you";
-    short = "Screenshot analysis";
-    keywords = [
-      "screenshot"
-      "screen"
-      "look"
-      "analyze"
-    ];
-    icon = "camera";
-    capture = true;
-  }
-  {
     name = "Circle to ask";
     binding = "<Super><Shift>c";
     global = "quickshell:circle";
@@ -84,46 +70,6 @@
     ];
     icon = "question";
     prompt = "Ask Claude anything…";
-  }
-  {
-    name = "Grab text";
-    command = "claude-grab-text";
-    help = "Drag a region — any text inside it lands in the clipboard";
-    short = "Grab text from a screen region";
-    keywords = [
-      "grab"
-      "ocr"
-      "text"
-      "copy text"
-    ];
-    icon = "font";
-    capture = true;
-  }
-  {
-    name = "Transform clipboard";
-    command = "claude-clip";
-    help = "Transform the clipboard — fix, condense, convert, translate; result copied back";
-    short = "Transform the clipboard";
-    keywords = [
-      "clipboard"
-      "transform"
-      "fix"
-      "translate"
-      "condense"
-    ];
-    icon = "paste";
-  }
-  {
-    name = "Shelve clipboard";
-    command = "claudeos-shelve-clipboard";
-    help = "Put the clipboard on the shelf — image, file, link or text, kept with the current context";
-    short = "Shelve the clipboard";
-    keywords = [
-      "shelve"
-      "keep"
-      "save clipboard"
-    ];
-    icon = "shelf";
   }
   {
     name = "Wish";
@@ -160,58 +106,6 @@
     help = "Go to the top thing that needs you; press again within a few seconds for the next one";
     short = "Go to what needs me — again for the next";
     summon = false;
-  }
-  {
-    name = "Open shelf";
-    global = "quickshell:shelf";
-    help = "Open the shelf for the current context — click to open, right-click a tile for note/move/remove";
-    short = "Open the shelf";
-    keywords = [
-      "shelf"
-      "open shelf"
-    ];
-    icon = "shelf";
-  }
-  {
-    # Local only: the query never leaves the machine (modules/apps/recall.nix).
-    name = "Recall";
-    command = "recall --card";
-    help = "Recall — find a file, page or command you touched by what it was about; local index, nothing leaves the machine";
-    short = "Recall — find what you touched";
-    keywords = [
-      "recall"
-      "find"
-      "search"
-      "remember"
-      "history"
-    ];
-    icon = "search";
-    prompt = "What was it about…";
-  }
-  {
-    name = "Shelve region";
-    command = "claudeos-shelve-region";
-    help = "Drag a region — the image and the text in it go on the shelf";
-    short = "Shelve a screen region";
-    keywords = [
-      "shelve region"
-      "region"
-    ];
-    icon = "image";
-    capture = true;
-  }
-  {
-    name = "Screenshot to terminal";
-    command = "claude-screenshot-interactive";
-    help = "Screenshot analysis — opens a terminal for follow-up";
-    short = "Screenshot → terminal follow-up";
-    keywords = [
-      "screenshot terminal"
-      "screenshot"
-      "interactive"
-    ];
-    icon = "terminal";
-    capture = true;
   }
   {
     name = "Claude quick launch";

@@ -121,12 +121,10 @@ in
   # found 2026-07-11). System-installed hides: modules/desktop/default.nix.
   home.packages = [
     (hideDesktopEntries [
-      "yazi"
       "code-url-handler"
       "kvantummanager"
       "qt5ct"
       "qt6ct"
-      "btop" # home/shell/cli-tools.nix
       "org.pwmt.zathura" # home/zathura.nix — launched via mimeApps, not the picker
       "org.pwmt.zathura-cb"
       "org.pwmt.zathura-djvu"
