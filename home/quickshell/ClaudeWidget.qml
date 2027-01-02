@@ -11,6 +11,7 @@
 // would mean either "you're nearly capped" or "Anthropic is down", and you'd
 // have to open the popup to find out which.
 //
+// The usage half is read from ClaudeLimits.qml (shared with the Screensaver).
 // Each half still hides itself with the "@"-alone sentinel (offline/no data) —
 // ring alone, spark alone, or nothing at all — and the whole widget disappears
 // only when *both* are silent.
@@ -51,27 +52,16 @@ Item {
     }
 
     // ---- subscription usage ----
-    // -1 = unknown/absent. `scoped` is the per-model weekly limit (e.g. a
-    // preview model's allowance) — present only when the account has one.
-    property int session: -1
-    property int weekly: -1
-    property int scoped: -1
-    property string sessionReset: ""
-    property string weeklyReset: ""
-    property string scopedReset: ""
-
-    // The usage half rides on an OAuth access token we can only *read*
-    // (~/.claude/.credentials.json) — Claude Code refreshes it, we do not. So
-    // an expired token is a routine state, not an error, and it must not read
-    // the same as "you have no usage data".
-    property bool usageStale: false
-
-    function clearUsage() {
-        root.session = -1;
-        root.weekly = -1;
-        root.scoped = -1;
-        root.usageStale = false;
-    }
+    // Read from ClaudeLimits (one probe for the whole shell; the Screensaver
+    // reads it too). -1 = unknown/absent; `usageStale` = the last reading,
+    // kept while the token is expired.
+    readonly property int session: ClaudeLimits.session
+    readonly property int weekly: ClaudeLimits.weekly
+    readonly property int scoped: ClaudeLimits.scoped
+    readonly property string sessionReset: ClaudeLimits.sessionReset
+    readonly property string weeklyReset: ClaudeLimits.weeklyReset
+    readonly property string scopedReset: ClaudeLimits.scopedReset
+    readonly property bool usageStale: ClaudeLimits.stale
 
     readonly property bool hasUsage: session >= 0 || weekly >= 0
     // The binding constraint — whichever limit runs out first. The ring and the
@@ -126,61 +116,6 @@ Item {
         repeat: true
         triggeredOnStart: true
         onTriggered: statusProbe.running = true
-    }
-
-    Process {
-        id: usageProbe
-        command: [
-            "sh",
-            "-c",
-            "TOKEN=$(jq -r '.claudeAiOauth.accessToken // empty' \"$HOME/.claude/.credentials.json\" 2>/dev/null); " + "if [ -z \"$TOKEN\" ]; then echo @; exit 0; fi; " + "OUT=$(curl -sf -m 10 -H \"Authorization: Bearer $TOKEN\" -H 'anthropic-beta: oauth-2025-04-20' https://api.anthropic.com/api/oauth/usage 2>/dev/null | jq -c '{s: ([.limits[] | select(.kind==\"session\")][0].percent // -1), w: ([.limits[] | select(.kind==\"weekly_all\")][0].percent // -1), f: ([.limits[] | select(.kind==\"weekly_scoped\")][0].percent // -1), sr: ([.limits[] | select(.kind==\"session\")][0].resets_at // \"\"), wr: ([.limits[] | select(.kind==\"weekly_all\")][0].resets_at // \"\"), fr: ([.limits[] | select(.kind==\"weekly_scoped\")][0].resets_at // \"\")}' 2>/dev/null); " + "echo \"@$OUT\""
-        ]
-        stdout: SplitParser {
-            onRead: line => {
-                const t = line.trim();
-                if (!t.startsWith("@"))
-                    return;
-                const body = t.slice(1).trim();
-                // Bare sentinel: no token, an expired one, or an unreachable
-                // API. Keep the last reading rather than wiping it — these are
-                // 5-minute polls against multi-hour and weekly budgets, so the
-                // previous numbers stay broadly true, and a dimmed stale ring
-                // tells you more than an absent one. Wiping is what made an
-                // expired token look identical to the pre-merge status widget.
-                if (body === "") {
-                    if (root.hasUsage)
-                        root.usageStale = true;
-                    else
-                        root.clearUsage();
-                    return;
-                }
-                // Narrow: only the parse is guarded. Wrapping the assignments
-                // and requestPaint() too meant any render-side throw got
-                // reported as "no data" and silently blanked the ring.
-                let d = null;
-                try {
-                    d = JSON.parse(body);
-                } catch (e) {
-                    root.clearUsage();
-                    return;
-                }
-                root.session = d.s;
-                root.weekly = d.w;
-                root.scoped = d.f;
-                root.sessionReset = d.sr;
-                root.weeklyReset = d.wr;
-                root.scopedReset = d.fr;
-                root.usageStale = false;
-                ringCanvas.requestPaint();
-            }
-        }
-    }
-    Timer {
-        interval: 300000 // 5 min — one HTTPS request, nothing polls an LLM
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: usageProbe.running = true
     }
 
     Row {

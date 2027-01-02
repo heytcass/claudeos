@@ -30,6 +30,10 @@ ShellRoot {
         Wallpaper {}
     }
 
+    // After a few idle minutes: the time, the weather and what Claude is
+    // doing, over everything (its own overlay windows, one per monitor).
+    Screensaver {}
+
     // One bar per monitor.
     Variants {
         model: Quickshell.screens
