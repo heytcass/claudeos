@@ -7,7 +7,6 @@
     ./claude-monitor
     ./morning-desk.nix
     ./cards.nix
-    ./intent.nix
     ./spotlight.nix
     ./pick.nix
     ./usage.nix

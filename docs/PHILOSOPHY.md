@@ -47,14 +47,22 @@ lived-in system, so degrading the latter spends the former.
 separate Claude shortcuts read as "disjointed ideas glued together." So
 Super+Space opens one surface, the summon, that launches apps *and* runs every
 Claude action from one ranked list (`lib/keybindings.nix` is the registry);
-only four actions keep a direct key (quick launch, circle to ask, point at
-it, and Super+N, go to what needs me). The summon took Super+Space from fuzzel because it had to be at least as
+the summon itself, Claude quick launch and Point at it keep a direct key.
+The summon took Super+Space from fuzzel because it had to be at least as
 good a launcher (a ranked list with icons, no model call) before it could
 earn the daily-driver key. A new action gets a registry entry, not a key —
-unless it is only useful pressed repeatedly. Super+N (2026-11, owner
-decision) walks the needs-you queue one press per item; through the summon
-each step would cost a round trip, so it keeps a key and stays out of the
-summon's list.
+unless it is only useful pressed repeatedly.
+
+**The 2027-01 prune** (owner decision). A week of focus data put 97% of
+screen time in the Claude app and Chrome, and 70 days of action counts
+showed the launcher and quick launch in use and nearly everything else at
+zero. So the registry was cut to three entries, and the summon stopped
+being a router: the typed routes, the wish prompt, circle to ask, the shelf
+and the needs-you key all went. None of these ideas was wrong. The Claude
+app now does each of them better, with the plugin's tools for the parts
+that need the machine. The rule this leaves: a capability that is a
+conversation belongs in the app; the desktop keeps only what has to work
+without one (launching, the Print tool, pointing).
 
 ## The founding insight
 
@@ -328,7 +336,7 @@ advisory ones:
   verified work unmerged was the bigger failure. Worktrees that never got
   merged before a rebuild left the machine permanently half-built and the
   checkout confusing. A Stop hook makes the session land or say what's open.
-  Unattended lanes (wish, self-heal) never call it: they open PRs and stop.
+  Unattended lanes (self-heal) never call it: they open PRs and stop.
   The one exception is the desktop-update lane, a graduated lane (proactivity
   rule 4) whose whole diff is one input in `flake.lock`.
 - **One worktree per session.** The shared checkout (`~/.config/claudeos`) is

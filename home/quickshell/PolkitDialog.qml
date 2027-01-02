@@ -14,7 +14,7 @@
 // the greeter read. Never hardcode hex (CLAUDE.md mandate).
 //
 // SECURITY NOTE: this is an auth prompt, so it deliberately does NOT dismiss on
-// a backdrop click the way WishOverlay does — a stray click must not cancel an
+// a backdrop click the way other overlays do — a stray click must not cancel an
 // authorization the user meant to complete. Escape and the Cancel button are
 // the explicit exits.
 

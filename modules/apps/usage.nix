@@ -5,48 +5,24 @@
 #   claudeos-usage report [--days N]  every action with its count, zeros included
 #   claudeos-usage counts [--days N]  "ID<TAB>COUNT" lines (the summon reads this)
 #
-# Loggers: Summon.qml (action rows, its routes, app launches), the Super+C bind
+# Loggers: Summon.qml (action rows and app launches), the Super+C bind
 # (home/hyprland.nix wraps every registry `command` bind), and RegionShot.qml's
-# Super+Shift+C / Super+Shift+P handlers. Ids come from lib/action-id.nix; the
-# report's action list is generated from lib/keybindings.nix at build time.
+# Super+Shift+P handler. Ids come from lib/action-id.nix; the report's action
+# list is generated from lib/keybindings.nix at build time.
 { lib, pkgs, ... }:
 let
   claudeLib = import ../../lib/claude-script.nix { inherit pkgs lib; };
   actionId = import ../../lib/action-id.nix { inherit lib; };
 
   # Every action in the registry except the summon entry itself, which is not
-  # an action. Key-only actions hidden from the summon (`summon = false`, e.g.
-  # Super+N's queue walk) still count, so they are matched by their global.
+  # an action. Key-only actions hidden from the summon (`summon = false`)
+  # still count, so they are matched by their global.
   registry = lib.filter (b: (b.global or "") != "quickshell:summon") (
     import ../../lib/keybindings.nix
   );
-  # The summon's own rows that are not registry actions (Summon.qml `routeRow`
-  # kinds, plus app launches). Logged by kind only, never by what was typed.
+  # The summon's one row kind that is not a registry action: an app launch.
+  # Logged as just "app", never which one.
   summonRows = [
-    {
-      id = "route:cmd";
-      name = "Shell command ($cmd)";
-    }
-    {
-      id = "route:ask";
-      name = "Question? route";
-    }
-    {
-      id = "route:task";
-      name = "Hand it to Claude (router)";
-    }
-    {
-      id = "route:save";
-      name = "Save context";
-    }
-    {
-      id = "route:resume";
-      name = "Resume context";
-    }
-    {
-      id = "route:workspace";
-      name = "Go to workspace (by label)";
-    }
     {
       id = "app";
       name = "App launch (any app)";

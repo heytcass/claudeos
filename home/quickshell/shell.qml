@@ -54,24 +54,15 @@ ShellRoot {
     }
     Spotlight {} // "Claude points": `claudeos-spotlight` dims all but a target
 
-    // The wish prompt — a sentence in, a wish/* PR out (its own overlay).
-    // Opened from the summon's Wish row.
-    WishOverlay {
-        id: wishOverlay
-    }
-
     // Polkit authentication agent. Not keybound — it surfaces itself whenever
     // something asks for authorization. Lives in the bar's process on purpose:
     // that is what removes soteria's XDG_SESSION_ID ordering workaround, since
     // by the time the bar exists the session variables are already exported.
     PolkitDialog {}
 
-    // SUPER+Space summon — apps and every Claude action in one ranked list,
-    // plus the deterministic routes ($command / question? / save as / resume /
-    // task), each visible before Enter. It drives the wish prompt and the
-    // region tool directly, so it is handed both.
+    // SUPER+Space summon — apps and the Claude actions in one ranked list. It
+    // drives the region tool directly (Point at it), so it is handed that.
     Summon {
-        wish: wishOverlay
         regionShot: regionTool
     }
 

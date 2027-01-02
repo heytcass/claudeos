@@ -4,7 +4,7 @@
 #
 #   recall "<words>" [--since 7d] [--source files|web|shell] [--limit N] [--json]
 #   recall --status | --forget <path-or-url-glob> | --purge
-#   recall --card "<words>"       the summon's entry point (lib/keybindings.nix)
+#   recall --card "<words>"       the same search, shown as a card
 #   claudeos-recall-index         one indexer run by hand (the timer does this)
 #
 # PRIVACY: content is read, and none of it leaves the machine (owner decision,
@@ -1310,7 +1310,7 @@ let
         exit 0
       fi
 
-      # ---- --card: the summon's "Recall" action -----------------------------
+      # ---- --card: results as a card ----------------------------------------
       # Results go on a card (links open the file or page; it stays until
       # dismissed), and a notification says they are there and offers the top
       # one. The card is replaced by the next recall.

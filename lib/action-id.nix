@@ -1,5 +1,5 @@
 # lib/action-id.nix — the stable id of a registry action (lib/keybindings.nix):
-# a slug of its `name` ("Circle to ask" → "circle-to-ask"). The usage counter
+# a slug of its `name` ("Claude quick launch" → "claude-quick-launch"). The usage counter
 # (modules/apps/usage.nix) reports by it, and home/hyprland.nix stamps it on the
 # key binds and on Keybinds.actions for the summon to log — one function, so
 # logger and report cannot disagree. Renaming an action starts a new id; its
