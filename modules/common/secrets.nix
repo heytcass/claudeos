@@ -11,8 +11,9 @@
   # the Google OAuth app the morning desk's gcalcli uses (the name is history:
   # the Jasper lane that first used them was retired 2026-12-23, and its
   # weather/routes/home-address entries are no longer declared, though they
-  # were removed from secrets.yaml on 2027-01-01). unifi_api_key is exported by fish as UNIFI_API_KEY
-  # for the UniFi MCP server (.mcp.json expands it from the environment —
+  # were removed from secrets.yaml on 2027-01-01). unifi_api_key is read straight
+  # from its /run/secrets path by the UniFi MCP server's launcher in .mcp.json at
+  # server start (it is
   # never hardcoded in git again); github_automation_token is the headless
   # automation lane's fine-grained PAT (exported as GH_TOKEN by
   # claudeos_export_gh_token in lib/claude-script.nix — see docs/SECRETS.md).

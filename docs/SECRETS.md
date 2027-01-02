@@ -32,7 +32,7 @@ Two age public keys can decrypt `secrets/secrets.yaml`:
 `modules/common/secrets.nix` declares six secrets, all owned by the user with mode `0400`:
 
 - `jasper_google_client_id` / `jasper_google_client_secret` — the Google OAuth app for the one-time `gcalcli init` (calendar), used by `morning-desk.nix`. The name is history: the Jasper lane was retired 2026-12-23.
-- `unifi_api_key` (fish exports `UNIFI_API_KEY` from its path for the UniFi MCP server).
+- `unifi_api_key` (the UniFi MCP server's launcher in `.mcp.json` reads it from its path at server start, so it works in sessions the desktop app starts as well as in a terminal, and a rotated key is picked up by the next session without a new shell).
 - `github_automation_token` — the headless automation lanes' fine-grained PAT.
 - `home_assistant_url` / `home_assistant_token` — the Home Assistant address and a long-lived access token. The bar's screensaver reads both from `/run/secrets` for its weather and Home tile (`home/quickshell/HomeAssistant.qml`).
 
@@ -117,7 +117,7 @@ rebuild                            # redeploys /run/secrets/*
 
 **Don't:**
 - ❌ Commit private keys or unencrypted secrets
-- ❌ Hardcode credentials in tracked files (the UniFi key was moved to the environment for exactly this reason)
+- ❌ Hardcode credentials in tracked files (the UniFi key was moved to sops for exactly this reason)
 - ❌ Put secret values directly in Nix expressions (they end up world-readable in `/nix/store`)
 
 ## Reference

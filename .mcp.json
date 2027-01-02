@@ -16,16 +16,12 @@
       ]
     },
     "unifi": {
-      "command": "nix",
+      "command": "sh",
       "args": [
-        "shell",
-        "nixpkgs#uv",
         "-c",
-        "uvx",
-        "unifi-mcp-server"
+        "UNIFI_API_KEY=$(cat /run/secrets/unifi_api_key) || exit 1; export UNIFI_API_KEY; exec nix shell nixpkgs#uv -c uvx unifi-mcp-server"
       ],
       "env": {
-        "UNIFI_API_KEY": "${UNIFI_API_KEY}",
         "UNIFI_API_TYPE": "local",
         "UNIFI_LOCAL_HOST": "10.0.0.1",
         "UNIFI_LOCAL_VERIFY_SSL": "false",
