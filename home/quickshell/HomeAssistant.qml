@@ -7,9 +7,7 @@ pragma Singleton
 // Two sops secrets feed it:
 //   /run/secrets/home_assistant_url    — the instance's base URL
 //   /run/secrets/home_assistant_token  — a long-lived access token
-// They are declared in modules/common/secrets.nix only once both values are
-// in secrets/secrets.yaml (sops-nix fails the build on a declared secret the
-// file lacks); until then this stays silent.
+// Both are declared in modules/common/secrets.nix.
 // Neither is read into QML: the probe's shell reads both and only the answer
 // comes back. With either missing, or the house unreachable (laptop away from
 // home), `ok` stays false and the Screensaver simply leaves its weather block

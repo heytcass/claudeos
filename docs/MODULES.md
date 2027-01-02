@@ -183,7 +183,7 @@ Declarative secrets via sops-nix.
 
 - **Sops file:** `secrets/secrets.yaml`
 - **Decryption:** the host's SSH ed25519 key converted to age (sops-nix default `sshKeyPaths`) -- available during early boot, no user-home key file needed
-- **Managed secrets** (all owner `tom`, mode `0400`): `jasper_google_client_id`, `jasper_google_client_secret` (the morning desk calendar OAuth app; the Jasper lane itself was retired 2026-12-23), `unifi_api_key`, `github_automation_token`
+- **Managed secrets** (all owner `tom`, mode `0400`): `jasper_google_client_id`, `jasper_google_client_secret` (the morning desk calendar OAuth app; the Jasper lane itself was retired 2026-12-23), `unifi_api_key`, `github_automation_token`, `home_assistant_url`, `home_assistant_token` (the screensaver's weather and Home tile)
 - `atuin_key` exists in `secrets.yaml` but is intentionally **not declared** -- atuin is local-only by decision (`home/shell/cli-tools.nix`)
 
 See `docs/SECRETS.md` for editing/rotation workflow.

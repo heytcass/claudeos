@@ -29,13 +29,14 @@ Two age public keys can decrypt `secrets/secrets.yaml`:
 
 ### Declared secrets
 
-`modules/common/secrets.nix` declares four secrets, all owned by the user with mode `0400`:
+`modules/common/secrets.nix` declares six secrets, all owned by the user with mode `0400`:
 
 - `jasper_google_client_id` / `jasper_google_client_secret` — the Google OAuth app for the one-time `gcalcli init` (calendar), used by `morning-desk.nix`. The name is history: the Jasper lane was retired 2026-12-23.
 - `unifi_api_key` (fish exports `UNIFI_API_KEY` from its path for the UniFi MCP server).
 - `github_automation_token` — the headless automation lanes' fine-grained PAT.
+- `home_assistant_url` / `home_assistant_token` — the Home Assistant address and a long-lived access token. The bar's screensaver reads both from `/run/secrets` for its weather and Home tile (`home/quickshell/HomeAssistant.qml`).
 
-`jasper_google_weather_api_key`, `jasper_google_routes_api_key` and `jasper_home_address` are still encrypted in `secrets/secrets.yaml` but no longer declared, so nothing decrypts them. Remove them with `sops secrets/secrets.yaml` when convenient.
+`jasper_google_weather_api_key`, `jasper_google_routes_api_key` and `jasper_home_address` (the retired Jasper lane) were removed from `secrets/secrets.yaml` on 2027-01-01.
 
 All other authentication is handled outside sops-nix:
 - **SSH keys:** Stored in `~/.ssh/` with proper permissions (not managed declaratively)

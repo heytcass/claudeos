@@ -11,11 +11,14 @@
   # the Google OAuth app the morning desk's gcalcli uses (the name is history:
   # the Jasper lane that first used them was retired 2026-12-23, and its
   # weather/routes/home-address entries are no longer declared, though they
-  # remain in secrets.yaml). unifi_api_key is exported by fish as UNIFI_API_KEY
+  # were removed from secrets.yaml on 2027-01-01). unifi_api_key is exported by fish as UNIFI_API_KEY
   # for the UniFi MCP server (.mcp.json expands it from the environment —
   # never hardcoded in git again); github_automation_token is the headless
   # automation lane's fine-grained PAT (exported as GH_TOKEN by
   # claudeos_export_gh_token in lib/claude-script.nix — see docs/SECRETS.md).
+  # The two home_assistant_* are the instance URL and a long-lived access
+  # token: the bar's screensaver reads them from /run/secrets for its weather
+  # and Home tile (home/quickshell/HomeAssistant.qml).
   sops.secrets =
     lib.genAttrs
       [
@@ -23,6 +26,8 @@
         "jasper_google_client_secret"
         "unifi_api_key"
         "github_automation_token"
+        "home_assistant_url"
+        "home_assistant_token"
       ]
       (_: {
         owner = user;
