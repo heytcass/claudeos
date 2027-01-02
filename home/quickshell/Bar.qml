@@ -74,27 +74,6 @@ PanelWindow {
         anchors.centerIn: parent
     }
 
-    // The Shelf popup, opened by its hotkey (Shelf.popupOpen). It used to hang
-    // off the island, which also took drag-to-shelve drops and a right-click;
-    // both went with the island's slimming (2026-11), so shelving is the
-    // hotkeys only now. The flag is global; only the focused monitor's bar
-    // shows it.
-    Connections {
-        target: Shelf
-        function onPopupOpenChanged() {
-            shelfPopup.visible = Shelf.popupOpen && BarFocus.isFocused(bar);
-        }
-    }
-    ShelfPopup {
-        id: shelfPopup
-        // one per bar, so pin it to this bar's monitor
-        screen: bar.screen
-        // Click-away (its HyprlandFocusGrab) hides the window directly; fold that back
-        // into the flag so the next hotkey press opens rather than no-ops.
-        onVisibleChanged: if (!visible)
-            Shelf.popupOpen = false
-    }
-
     // ---- right island: quiet by default ----
     // Silence is the normal state. At rest the pill holds only the battery;
     // every other widget sits in a PillSlot folded to zero width and speaks

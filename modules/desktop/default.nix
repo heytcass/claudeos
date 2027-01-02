@@ -51,7 +51,7 @@ in
     # belong here: hides work by hiPrio collision within one profile, so an
     # override in the system profile CANNOT mask a home-managed package —
     # per-user profiles precede /run/current-system/sw in XDG_DATA_DIRS and
-    # win. HM-installed hides (btop, zathura, …) live in home/default.nix.
+    # win. HM-installed hides (zathura, …) live in home/default.nix.
     # (A Chrome hide lived here historically — as "com.google.Chrome", a
     # wrong ID that never matched google-chrome.desktop, so Chrome was always
     # visible in practice. Tom kept it that way on purpose, 2026-07-11.)
@@ -60,7 +60,6 @@ in
       "vim"
       "gvim"
       "htop"
-      "micro"
       "xterm"
       "uxterm"
       "nixos-manual"

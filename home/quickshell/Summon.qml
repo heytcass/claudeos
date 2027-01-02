@@ -544,8 +544,6 @@ Scope {
     function runGlobal(g) {
         if (g === "quickshell:wish" && root.wish)
             root.wish.open();
-        else if (g === "quickshell:shelf")
-            Shelf.popupOpen = true;
         else if (g === "quickshell:circle" && root.regionShot) {
             if (!root.regionShot.shown)
                 root.regionShot.open(true);

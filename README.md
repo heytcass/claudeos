@@ -71,7 +71,7 @@ else waits for a human.
 command, `explain` what just happened, `rebuild` with a model-named generation
 and paired snapshots, `today` to reopen the dashboard. `Super+Space` is the one
 key for everything else: it launches apps and lists every Claude action —
-ask, screenshot analysis, grab text, transform the clipboard, the shelf. A health monitor sweeps every
+ask, circle to ask, wish. A health monitor sweeps every
 15 minutes and only speaks when something is wrong — interruptions must earn
 their moment.
 
@@ -165,7 +165,7 @@ quiet voice. Full inventory: [`CAPABILITIES.md`](CAPABILITIES.md).
 | OS | NixOS unstable, flakes, disko, sops-nix |
 | Desktop | Hyprland (Wayland) + bespoke Quickshell bar, greetd + Quickshell greeter |
 | Theme | Stylix base16, Claude brand palette — no hardcoded hex anywhere |
-| Shell | Fish + Starship; eza, bat, zoxide, atuin, yazi, fzf |
+| Shell | Fish + Starship; eza, bat, zoxide, atuin, fzf |
 | Oxidized ring | sudo-rs, uutils coreutils, scx_lavd scheduler, dbus-broker, envfs |
 | Terminal | Ghostty |
 | AI | Claude Code CLI + Claude Desktop; Max subscription as the default lane, API only as bounded headroom |
