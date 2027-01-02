@@ -30,7 +30,6 @@ in
 
   environment.systemPackages = with pkgs; [
     wl-clipboard # Clipboard access (wl-copy / wl-paste)
-    zenity # Dialog prompts (claude-ask-desktop)
 
     # Provide tab-new-symbolic for Ghostty's libadwaita tab bar.
     # This icon was removed from adwaita-icon-theme in GNOME 46+ and no

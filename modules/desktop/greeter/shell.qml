@@ -17,7 +17,7 @@
 // NOTE: FloatingWindow, not PanelWindow. cage is an xdg-shell kiosk and
 // fullscreens the first toplevel; layer-shell is not something to rely on here.
 // NOTE: no QtQuick.Controls anywhere in this repo — the password field is a
-// bare TextInput, same idiom as WishOverlay.qml.
+// bare TextInput.
 
 import QtQuick
 import Quickshell

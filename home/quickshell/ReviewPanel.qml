@@ -6,7 +6,7 @@
 // the island already names live work, and the ledger was mostly stale Jasper
 // lines. Only the actionable list stays. Deterministic QML only — it renders
 // Presence's already-parsed model, never model output. Esc or click-away
-// dismisses (mirrors WishOverlay).
+// dismisses.
 import QtQuick
 import Quickshell
 import Quickshell.Io
